@@ -22,6 +22,12 @@ Shader "EOSAT1/Clouds"
         _UseMap ("Use the real cloud map", Range(0, 1)) = 0
         _MapContrast ("Real map: contrast", Range(0.5, 3)) = 1.35
         _MapDetail ("Real map: extra fine detail close up", Range(0, 1)) = 0.45
+        _CloudFrames ("Moving clouds (NASA SVS 30591 frames, cloud masks)", 2DArray) = "" {}
+        _UseFrames ("Use the moving clouds", Range(0, 1)) = 0
+        _FrameA ("Frame A", Float) = 0
+        _FrameB ("Frame B", Float) = 1
+        _FrameBlend ("A to B", Range(0, 1)) = 0
+        _FrameSize ("Frame width in pixels", Float) = 2048
         _NightLevel ("How much city light shows through at night", Range(0, 1)) = 0.6
     }
     SubShader
@@ -37,10 +43,13 @@ Shader "EOSAT1/Clouds"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.5
+            #pragma require 2darray
             #include "UnityCG.cginc"
 
             sampler2D _CloudMap;
             float _UseMap, _MapContrast, _MapDetail;
+            UNITY_DECLARE_TEX2DARRAY(_CloudFrames);
+            float _UseFrames, _FrameA, _FrameB, _FrameBlend, _FrameSize;
             float _Coverage, _Softness, _Opacity, _Scale, _Detail, _Swirl, _DriftAngle, _Evolve, _MaxOctaves, _Exposure, _NightLevel;
             float4 _EOSAT_SunDir;
 
@@ -145,7 +154,17 @@ Shader "EOSAT1/Clouds"
                     float2 dx2 = float2(ddx(frac(u + 0.5)), dx.y), dy2 = float2(ddy(frac(u + 0.5)), dy.y);
                     if (abs(dx2.x) < abs(dx.x)) dx.x = dx2.x;
                     if (abs(dy2.x) < abs(dy.x)) dy.x = dy2.x;
-                    float m = tex2Dgrad(_CloudMap, uv, dx, dy).r;
+                    float m;
+                    if (_UseFrames > 0.5)
+                    {
+                        // the GEOS-5 moving clouds: two neighbouring frames, blended as time goes on
+                        float2 px = float2(_FrameSize, _FrameSize * 0.5);
+                        float lod = 0.5 * log2(max(dot(dx * px, dx * px), dot(dy * px, dy * px)));
+                        float ma = UNITY_SAMPLE_TEX2DARRAY_LOD(_CloudFrames, float3(uv, _FrameA), lod).r;
+                        float mb = UNITY_SAMPLE_TEX2DARRAY_LOD(_CloudFrames, float3(uv, _FrameB), lod).r;
+                        m = lerp(ma, mb, _FrameBlend);
+                    }
+                    else m = tex2Dgrad(_CloudMap, uv, dx, dy).r;
                     float shift = (_Coverage - 0.62) * 0.6;   // the coverage slider still works
                     float mapCover = saturate((m - 0.06 + shift) * _MapContrast);
                     float fine = lerp(1.0, saturate(0.55 + (n - 0.5) * 2.2), _MapDetail * saturate(octaves - 6.0));

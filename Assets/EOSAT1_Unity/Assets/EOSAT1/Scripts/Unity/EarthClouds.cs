@@ -11,6 +11,15 @@
 // Close up, noise adds detail finer than the map. Without the map (no internet the first time, or
 // "Use Real Cloud Map" off) the clouds are made entirely from noise, as before.
 //
+// Moving clouds: on top of that, the layer can play NASA's GEOS-5 "Nature Run" (Scientific
+// Visualization Studio 30591, https://svs.gsfc.nasa.gov/30591/ - a 7 km global model of the
+// atmosphere, Sept-Dec 2005, hourly; credit NASA's Scientific Visualization Studio). Its full-globe
+// frames (5760 x 2881) are downloaded once - a run of consecutive hours - turned into cloud masks
+// (white clouds only, not the dust and smoke) at 2048 x 1024, and kept on this computer. The clouds
+// then really move, swirl and grow, blended frame to frame and driven by the simulation's clock
+// (paused = still). The first download is big (a few hundred MB) and takes a while; the static map
+// shows meanwhile. "Use Moving Clouds" off skips it.
+//
 //   X   clouds on / off (remembered)
 //
 // Coverage, size, drift and brightness can be tuned on the "Clouds" object's material while
@@ -43,6 +52,22 @@ namespace Eosat1
         public bool useRealCloudMap = true;
         [Tooltip("NASA Blue Marble cloud map, white clouds on black, longitude -180..180 left to right.")]
         public string cloudMapUrl = "https://neo.gsfc.nasa.gov/archive/bluemarble/cloud_combined_8192_preview.png";
+
+        [Header("Moving clouds (NASA SVS 30591)")]
+        public bool useMovingClouds = true;
+        public string framesUrl = "https://svs.gsfc.nasa.gov/vis/a030000/a030500/a030591/frames/5760x2881_2x1_30p/visible/";
+        [Tooltip("How many frames to keep (each a step of Frame Step model hours).")]
+        [Range(4, 64)] public int frameCount = 24;
+        [Tooltip("Model frames between kept frames (the frames are hourly, so 2 = every 2 hours).")]
+        [Range(1, 12)] public int frameStep = 2;
+        [Tooltip("Which frame of the run to start from (later = later in autumn 2005).")]
+        public int firstFrame = 600;
+        [Tooltip("Model hours played per hour of simulation time. Real weather moves slowly; 60 makes it visible at 1x.")]
+        public float playbackSpeed = 60f;
+
+        Texture2DArray frames;
+        int framesReady;
+        bool framesTried;
 
         const string PrefKey = "eosat1.view.clouds";
         Texture2D cloudMap;
@@ -83,6 +108,7 @@ namespace Eosat1
             if (material != null) Destroy(material);
             if (mesh != null) Destroy(mesh);
             if (cloudMap != null) Destroy(cloudMap);
+            if (frames != null) Destroy(frames);
         }
 
         public void Toggle()
@@ -110,8 +136,29 @@ namespace Eosat1
                     mapTried = true;
                     StartCoroutine(LoadCloudMap());
                 }
+                if (useRealCloudMap && useMovingClouds && !framesTried)
+                {
+                    framesTried = true;
+                    StartCoroutine(LoadFrames());
+                }
+                bool moving = useRealCloudMap && useMovingClouds && frames != null && framesReady >= 2;
+                if (moving)
+                {
+                    if (material.GetTexture("_CloudFrames") != frames) material.SetTexture("_CloudFrames", frames);
+                    DisplayState st = app.State;
+                    double hours = st != null && st.Valid ? st.SimTime / 3600.0 * playbackSpeed : 0.0;
+                    double pos = hours / frameStep;
+                    pos -= System.Math.Floor(pos / framesReady) * framesReady;
+                    int a = (int)System.Math.Floor(pos);
+                    material.SetFloat("_FrameA", a % framesReady);
+                    material.SetFloat("_FrameB", (a + 1) % framesReady);
+                    material.SetFloat("_FrameBlend", (float)(pos - a));
+                    material.SetFloat("_FrameSize", frames.width);
+                }
+                material.SetFloat("_UseFrames", moving ? 1f : 0f);
+                if (moving && cloudMap == null) material.SetFloat("_UseMap", 1f);
                 if (cloudMap != null && material.GetTexture("_CloudMap") != cloudMap) material.SetTexture("_CloudMap", cloudMap);
-                material.SetFloat("_UseMap", useRealCloudMap && cloudMap != null ? 1f : 0f);
+                material.SetFloat("_UseMap", useRealCloudMap && (cloudMap != null || (frames != null && framesReady >= 2)) ? 1f : 0f);
                 material.SetFloat("_Coverage", coverage);
                 // moved by the simulation's clock, not the real one: paused = still, sped up = faster
                 DisplayState s = app.State;
@@ -122,9 +169,151 @@ namespace Eosat1
                     angle -= System.Math.Floor(angle / (2.0 * System.Math.PI)) * 2.0 * System.Math.PI;
                     double evolve = t / (System.Math.Max(0.1, minutesToChange) * 60.0);
                     evolve -= System.Math.Floor(evolve / 4096.0) * 4096.0;
-                    material.SetFloat("_DriftAngle", (float)angle);
+                    material.SetFloat("_DriftAngle", useRealCloudMap && useMovingClouds && framesReady >= 2 ? 0f : (float)angle);   // the moving clouds move by themselves
                     material.SetFloat("_Evolve", (float)evolve);
                 }
+            }
+        }
+
+        /// <summary>
+        /// The moving clouds: the frame list from NASA's folder, then each chosen frame from this
+        /// computer's cache (a 2048 x 1024 cloud mask) or downloaded, masked on the GPU and kept.
+        /// </summary>
+        IEnumerator LoadFrames()
+        {
+            string dir = Path.Combine(Application.persistentDataPath, "eosat1_clouds_svs30591");
+            Directory.CreateDirectory(dir);
+            const int W = 2048, H = 1024;
+            Shader maskShader = Shader.Find("EOSAT1/CloudMask");
+            if (maskShader == null) yield break;
+
+            // which frames: the cached list, else NASA's folder listing (any file names it uses)
+            string listFile = Path.Combine(dir, "frames.txt");
+            var names = new System.Collections.Generic.List<string>();
+            if (File.Exists(listFile)) names.AddRange(File.ReadAllLines(listFile));
+            if (names.Count == 0)
+            {
+                using (UnityWebRequest req = UnityWebRequest.Get(framesUrl))
+                {
+                    req.timeout = 60;
+                    yield return req.SendWebRequest();
+                    if (req.result != UnityWebRequest.Result.Success)
+                    {
+                        Debug.LogWarning("EOSAT-1 clouds: couldn't list NASA's moving-cloud frames (" + req.error + "), using the still map");
+                        yield break;
+                    }
+                    var seen = new System.Collections.Generic.HashSet<string>();
+                    foreach (System.Text.RegularExpressions.Match mt in System.Text.RegularExpressions.Regex.Matches(
+                                 req.downloadHandler.text, "href=\"([^\"?/]+\\.(?:png|jpg|jpeg))\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        if (seen.Add(mt.Groups[1].Value)) names.Add(mt.Groups[1].Value);
+                }
+                names.Sort(System.StringComparer.Ordinal);
+                if (names.Count < 2)
+                {
+                    Debug.LogWarning("EOSAT-1 clouds: no frames found at " + framesUrl + ", using the still map");
+                    yield break;
+                }
+                int start = Mathf.Clamp(firstFrame, 0, Mathf.Max(0, names.Count - frameCount * frameStep));
+                var chosen = new System.Collections.Generic.List<string>();
+                for (int k = 0; k < frameCount && start + k * frameStep < names.Count; k++) chosen.Add(names[start + k * frameStep]);
+                names = chosen;
+                try { File.WriteAllLines(listFile, names.ToArray()); } catch (System.Exception) { }
+            }
+
+            frames = new Texture2DArray(W, H, names.Count, TextureFormat.R8, true, true)
+            {
+                name = "EOSAT1 NASA SVS 30591 clouds",
+                wrapModeU = TextureWrapMode.Repeat,
+                wrapModeV = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4,
+            };
+            var mask = new Material(maskShader);
+            var rt = new RenderTexture(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var read = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
+            var r8 = new Texture2D(W, H, TextureFormat.R8, false, true);
+            int downloaded = 0;
+            for (int i = 0; i < names.Count; i++)
+            {
+                string cached = Path.Combine(dir, "mask_" + i.ToString("00") + ".png");
+                byte[] maskBytes = null;
+                if (File.Exists(cached))
+                {
+                    try { maskBytes = File.ReadAllBytes(cached); } catch (System.Exception) { maskBytes = null; }
+                }
+                if (maskBytes == null)
+                {
+                    if (downloaded == 0 && app != null)
+                        app.Say("Clouds: downloading NASA's moving clouds (" + names.Count + " frames, once; the still clouds show meanwhile)");
+                    byte[] frameBytes;
+                    using (UnityWebRequest req = UnityWebRequest.Get(framesUrl + names[i]))
+                    {
+                        req.timeout = 300;
+                        yield return req.SendWebRequest();
+                        if (req.result != UnityWebRequest.Result.Success)
+                        {
+                            Debug.LogWarning("EOSAT-1 clouds: frame " + names[i] + " failed (" + req.error + ")");
+                            break;
+                        }
+                        frameBytes = req.downloadHandler.data;
+                    }
+                    var full = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    bool ok = full.LoadImage(frameBytes);
+                    frameBytes = null;
+                    if (!ok)
+                    {
+                        Destroy(full);
+                        Debug.LogWarning("EOSAT-1 clouds: frame " + names[i] + " isn't a picture");
+                        break;
+                    }
+                    Graphics.Blit(full, rt, mask);
+                    Destroy(full);
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    read.ReadPixels(new Rect(0, 0, W, H), 0, 0, false);
+                    RenderTexture.active = prev;
+                    Color32[] px = read.GetPixels32();
+                    var one = new byte[W * H];
+                    for (int k = 0; k < one.Length; k++) one[k] = px[k].r;
+                    r8.SetPixelData(one, 0);
+                    r8.Apply(false);
+                    maskBytes = r8.EncodeToPNG();
+                    try { File.WriteAllBytes(cached, maskBytes); } catch (System.Exception) { }
+                    downloaded++;
+                }
+                // into the array
+                var m = new Texture2D(2, 2, TextureFormat.R8, false, true);
+                if (!m.LoadImage(maskBytes) || m.width != W || m.height != H)
+                {
+                    Destroy(m);
+                    try { File.Delete(cached); } catch (System.Exception) { }
+                    break;
+                }
+                byte[] data = m.GetPixelData<byte>(0).ToArray();
+                Destroy(m);
+                if (data.Length == W * H) frames.SetPixelData(data, 0, i);
+                else
+                {
+                    // LoadImage may give RGB or RGBA: take the first channel of each pixel
+                    int bpp = Mathf.Max(1, data.Length / (W * H));
+                    var one = new byte[W * H];
+                    for (int k = 0; k < one.Length && k * bpp < data.Length; k++) one[k] = data[k * bpp];
+                    frames.SetPixelData(one, 0, i);
+                }
+                framesReady = i + 1;
+                if (framesReady >= 2) frames.Apply(true, false);
+                yield return null;
+            }
+            Destroy(mask);
+            rt.Release();
+            Destroy(rt);
+            Destroy(read);
+            Destroy(r8);
+            if (framesReady >= 2)
+            {
+                frames.Apply(true, false);
+                if (downloaded > 0 && app != null) app.Say("Clouds: NASA's moving clouds ready (" + framesReady + " frames)");
+                Debug.Log("EOSAT-1 clouds: moving clouds, " + framesReady + " frames");
             }
         }
 
