@@ -1,7 +1,9 @@
 // EOSAT-1 VR - mouse and keyboard, for working without a headset (and for the
 // instructor's screen). Orbits the camera around the spacecraft. While a headset is
 // active the headset moves the camera, but the keyboard shortcuts still work, and V / F
-// move the person in the headset to the same viewpoints (VrRig.GoToViewpoint).
+// move the person in the headset to the same viewpoints (VrRig.GoToViewpoint). With the
+// headset's controllers off, the person in it flies with W A S D, E / Q and the arrows
+// (VrKeyFlight), so S and the arrows leave their usual jobs to it while its flight keys are on.
 using Eosat1.Core;
 using UnityEngine;
 
@@ -166,8 +168,10 @@ namespace Eosat1
             if (InputShim.Down(KeyCode.Equals) || InputShim.Down(KeyCode.KeypadPlus) || InputShim.Down(KeyCode.Period)) app.SpeedUp();
             if (InputShim.Down(KeyCode.Minus) || InputShim.Down(KeyCode.KeypadMinus) || InputShim.Down(KeyCode.Comma)) app.SlowDown();
             bool ctrl = InputShim.Ctrl;   // Ctrl + arrows move the laptop drawn in the headset (LaptopMarker)
-            if (!shift && !ctrl && InputShim.Down(KeyCode.RightArrow)) app.JumpSeconds(60);
-            if (!shift && !ctrl && InputShim.Down(KeyCode.LeftArrow)) app.JumpSeconds(-60);
+            // in the headset with the controllers off, S and the arrows fly instead (VrKeyFlight; Enter switches)
+            bool flying = VrKeyFlight.KeysTaken;
+            if (!shift && !ctrl && !flying && InputShim.Down(KeyCode.RightArrow)) app.JumpSeconds(60);
+            if (!shift && !ctrl && !flying && InputShim.Down(KeyCode.LeftArrow)) app.JumpSeconds(-60);
             if (InputShim.Down(KeyCode.Backspace) || InputShim.Down(KeyCode.Home)) app.Restart();
 
             // commands (sandbox)
@@ -179,7 +183,7 @@ namespace Eosat1
             if (InputShim.Down(KeyCode.Alpha6)) app.Command(SandboxCommand.StowWings);
             if (InputShim.Down(KeyCode.Alpha7)) app.Command(SandboxCommand.StowAntenna);
             if (InputShim.Down(KeyCode.N)) app.Command(SandboxCommand.AttitudeNadir);
-            if (InputShim.Down(KeyCode.S)) app.Command(SandboxCommand.AttitudeSun);
+            if (InputShim.Down(KeyCode.S) && !flying) app.Command(SandboxCommand.AttitudeSun);
             if (InputShim.Down(KeyCode.R)) app.Command(SandboxCommand.AttitudeRollImaging);
             if (InputShim.Down(KeyCode.T)) app.Command(SandboxCommand.AttitudeTumble);
 

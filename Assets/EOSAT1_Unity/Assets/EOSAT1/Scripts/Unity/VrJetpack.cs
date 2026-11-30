@@ -3,6 +3,7 @@
 //
 //   Left stick        fly forwards / back / sideways (where you look)
 //   Right stick up/down   rise / sink
+//   With the controllers off, the laptop's keys fly it instead (VrKeyFlight: all six ways).
 //
 // It behaves like a gas-jet backpack: it speeds up and slows down smoothly instead of
 // starting and stopping dead, which is also easier on the stomach. You feel the jets in the
@@ -100,7 +101,8 @@ namespace Eosat1
         void Update()
         {
             // headset taken off: VrRig stops calling Fly, so quieten the jets here
-            if (XRSettings.isDeviceActive) return;
+            // (the headset preview, F9, flies with the laptop's keys like the headset)
+            if (VrPreview.Headset) return;
             Thrust = 0f;
             Jets = 0f;
             if (hiss != null) hiss.volume = 0f;
@@ -120,26 +122,60 @@ namespace Eosat1
             fwd.Normalize();
             Vector3 side = Vector3.Cross(Vector3.up, fwd);
             Vector3 wish = (fwd * move.y + side * move.x) * flySpeed + Vector3.up * (climb * climbSpeed);
+            Thrust = Mathf.Clamp01(Mathf.Max(move.magnitude, Mathf.Abs(climb)));
+            Steer(wish, dt);
+            Feedback(move, climb, dt);
+        }
+
+        /// <summary>
+        /// Flying with the laptop's keys (VrKeyFlight): 'wish' is the velocity wanted, m/s, in any
+        /// direction (you may be tilted or rolled), 'thrust' how hard the keys push, 0 to 1. The
+        /// same smoothing, flight zone, puffs and height line as the sticks; no rumble, as the
+        /// controllers are put down.
+        /// </summary>
+        public void FlyFree(Vector3 wish, float thrust, float dt)
+        {
+            if (rig == null || rig.head == null) return;
+            Thrust = Mathf.Clamp01(thrust);
+            Steer(wish, dt);
+            Feedback(Vector2.zero, 0f, dt);
+        }
+
+        /// <summary>
+        /// The rig's height as if it stood upright under your head: its own height while it is
+        /// upright (as with the sticks), and still a fair measure while the keys tilt or roll it.
+        /// </summary>
+        float UprightHeight()
+        {
+            Transform body = rig.transform;
+            float eyes = body.InverseTransformPoint(rig.head.position).y * body.lossyScale.y;
+            return rig.head.position.y - eyes;
+        }
+
+        /// <summary>Speed up or slow down towards 'wish', then take the step, kept inside the flight zone.</summary>
+        void Steer(Vector3 wish, float dt)
+        {
+            Transform body = rig.transform;
+            Transform head = rig.head;
             bool pushing = wish.sqrMagnitude > 1e-4f;
             Vector3 before = velocity;
             velocity = Vector3.MoveTowards(velocity, wish, (pushing ? acceleration : braking) * dt);
-            Thrust = Mathf.Clamp01(Mathf.Max(move.magnitude, Mathf.Abs(climb)));
             if (pushing) lastThrustTime = Time.unscaledTime;
 
             // the jets stop at the edge of the flight zone
             bool blocked = false;
             Vector3 step = velocity * dt;
-            Vector3 pos = body.position;
-            float y = pos.y + step.y;
+            float height = UprightHeight();
+            float y = height + step.y;
             if (y > flightCeiling && step.y > 0f)
             {
-                y = Mathf.Max(pos.y, flightCeiling);
+                step.y = Mathf.Max(0f, flightCeiling - height);
                 velocity.y = 0f;
                 blocked = true;
             }
             else if (y < flightFloor && step.y < 0f)
             {
-                y = Mathf.Min(pos.y, flightFloor);
+                step.y = Mathf.Min(0f, flightFloor - height);
                 velocity.y = 0f;
                 blocked = true;
             }
@@ -159,19 +195,18 @@ namespace Eosat1
                     blocked = true;
                 }
             }
-            body.position = new Vector3(pos.x + flat.x, y, pos.z + flat.z);
+            body.position += new Vector3(flat.x, step.y, flat.z);
             AtEdge = blocked && pushing;
             // the jets only fire while your speed changes; the edge of the zone stops you without them
             float change = blocked ? 0f : (velocity - before).magnitude / Mathf.Max(dt, 1e-4f);
             Jets = Mathf.Clamp01(change / Mathf.Max(0.1f, Mathf.Min(acceleration, braking)));
-
-            Feedback(move, climb, dt);
         }
 
         void Feedback(Vector2 move, float climb, float dt)
         {
             Transform head = rig.head;
-            float height = rig.transform.position.y;
+            float height = UprightHeight();
+            bool hands = rumble && VrPreview.ControllersInUse;   // no buzzing controllers lying on the desk
             Vector3 fromCentre = head.position - centre;
             float above = fromCentre.y;
             fromCentre.y = 0f;
@@ -184,7 +219,7 @@ namespace Eosat1
             if (AtEdge && !wasAtEdge)
             {
                 edgeBump = 1f;
-                if (rumble)
+                if (hands)
                 {
                     VrRig.Buzz(false, 0.7f, 0.12f);
                     VrRig.Buzz(true, 0.7f, 0.12f);
@@ -213,7 +248,7 @@ namespace Eosat1
                 hiss.volume = Mathf.MoveTowards(hiss.volume, want, dt * Mathf.Max(0.05f, rate));
                 hiss.pitch = 0.85f + 0.12f * Jets;
             }
-            if (rumble && Thrust > 0.05f && Time.unscaledTime >= nextRumble)
+            if (hands && Thrust > 0.05f && Time.unscaledTime >= nextRumble)
             {
                 nextRumble = Time.unscaledTime + 0.1f;
                 if (move.sqrMagnitude > 0.01f) VrRig.Buzz(false, 0.05f + 0.1f * move.magnitude, 0.06f);

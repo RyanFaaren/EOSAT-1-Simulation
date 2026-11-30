@@ -17,6 +17,8 @@
 // Right wrist the same, while the satellite camera is on: its picture pops out
 // The VR menu has a button for everything else the computer can do (every speed, the
 // computer's viewpoints, view frame, data source, satellite camera zoom).
+// With the controllers switched off (K), you fly with the laptop's keys instead (VrKeyFlight):
+// W A S D, E / Q up and down, arrows turn and tilt, Shift + arrows roll, X levels out.
 // Commands only act in Sandbox mode; with the simulator they come from mission control.
 //
 // In the simulation the rig also carries space gloves (VrHands), the VR menu and messages
@@ -53,6 +55,7 @@ namespace Eosat1
 
         public VrMenu Menu { get { return menu; } }
         public VrJetpack Jetpack { get { return jetpack; } }
+        public VrKeyFlight KeyFlight { get { return keyFlight; } }
         public VrWristPad WristPad { get { return wristPad; } }
         public VrWristCamera WristCamera { get { return wristCamera; } }
 
@@ -85,6 +88,7 @@ namespace Eosat1
         VrHands hands;
         VrMenu menu;
         VrJetpack jetpack;
+        VrKeyFlight keyFlight;
         VrWristPad wristPad;
         VrWristCamera wristCamera;
         Vector3 homePosition;
@@ -117,6 +121,9 @@ namespace Eosat1
                 jetpack = GetComponent<VrJetpack>();
                 if (jetpack == null) jetpack = gameObject.AddComponent<VrJetpack>();
                 jetpack.rig = this;
+                keyFlight = GetComponent<VrKeyFlight>();
+                if (keyFlight == null) keyFlight = gameObject.AddComponent<VrKeyFlight>();
+                keyFlight.rig = this;
                 menu = GetComponent<VrMenu>();
                 if (menu == null) menu = gameObject.AddComponent<VrMenu>();
                 menu.rig = this;
@@ -174,11 +181,15 @@ namespace Eosat1
                     if (InputShim.MouseDown(1)) menu.Toggle();
                     else if (InputShim.MouseDown(0) && menu.IsOpen) menu.ClickWhereLooking();
                 }
-                if (jetpack != null && head != null) jetpack.Fly(Vector2.zero, 0f, Time.unscaledDeltaTime);   // coast to a stop
+                // the laptop's keys fly you instead of the sticks (VrKeyFlight); the drawn laptop and
+                // its screens hang on the tracking space, so they come along
+                if (keyFlight != null) keyFlight.Fly(Time.unscaledDeltaTime);
+                else if (jetpack != null && head != null) jetpack.Fly(Vector2.zero, 0f, Time.unscaledDeltaTime);   // coast to a stop
                 Buttons(false);   // keeps track of held buttons so switching back on doesn't fire them
                 return;
             }
             Locomotion();
+            if (keyFlight != null) keyFlight.Settle(Time.unscaledDeltaTime);   // the sticks fly upright
             Buttons(true);
         }
 
@@ -351,6 +362,7 @@ namespace Eosat1
         {
             transform.SetPositionAndRotation(homePosition, homeRotation);
             if (jetpack != null) jetpack.Stop();
+            if (keyFlight != null) keyFlight.Stop();
         }
 
         /// <summary>The computer's next preset view (its V key), as a place to stand.</summary>
@@ -401,6 +413,7 @@ namespace Eosat1
                 position.y = Mathf.Clamp(position.y, jetpack.flightFloor + jetpack.edgeWarning, jetpack.flightCeiling - jetpack.edgeWarning);
             transform.SetPositionAndRotation(position, turn);
             if (jetpack != null) jetpack.Stop();
+            if (keyFlight != null) keyFlight.Stop();
             app.Say("Viewpoint " + (viewpoint + 1) + " of " + count + ": " + DesktopControls.ViewName(viewpoint));
         }
 
