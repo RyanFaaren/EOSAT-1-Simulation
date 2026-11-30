@@ -3,14 +3,23 @@
 // A see-through shell a little above the globe (EOSAT1/Clouds shader: made from noise, no
 // download, works offline), turning with the Earth and drifting slowly. Seen everywhere: in the
 // headset when you look down, on the laptop, in the whole-Earth view and in the satellite camera
-// (over the real imagery too). They are drawn clouds, not today's weather.
+// (over the real imagery too).
+//
+// Real clouds: by default the layer uses NASA's Blue Marble cloud map (a real day of clouds seen by
+// the MODIS imager: storm swirls, fronts, the equator's thunderstorms, the clear deserts; public
+// domain), downloaded once from NASA and kept on this computer, so it works offline afterwards.
+// Close up, noise adds detail finer than the map. Without the map (no internet the first time, or
+// "Use Real Cloud Map" off) the clouds are made entirely from noise, as before.
 //
 //   X   clouds on / off (remembered)
 //
 // Coverage, size, drift and brightness can be tuned on the "Clouds" object's material while
 // playing. Adds itself to the simulation at runtime, like the speed slider.
+using System.Collections;
+using System.IO;
 using Eosat1.Core;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
@@ -30,7 +39,14 @@ namespace Eosat1
         [Tooltip("Simulation minutes for the cloud shapes to change (sped up too: real weather takes hours).")]
         public float minutesToChange = 8f;
 
+        [Tooltip("Use NASA's real cloud map (downloaded once, then kept); off = clouds made from noise.")]
+        public bool useRealCloudMap = true;
+        [Tooltip("NASA Blue Marble cloud map, white clouds on black, longitude -180..180 left to right.")]
+        public string cloudMapUrl = "https://neo.gsfc.nasa.gov/archive/bluemarble/cloud_combined_8192_preview.png";
+
         const string PrefKey = "eosat1.view.clouds";
+        Texture2D cloudMap;
+        bool mapTried;
         Transform shell;
         Material material;
         Mesh mesh;
@@ -66,6 +82,7 @@ namespace Eosat1
             if (shell != null) Destroy(shell.gameObject);
             if (material != null) Destroy(material);
             if (mesh != null) Destroy(mesh);
+            if (cloudMap != null) Destroy(cloudMap);
         }
 
         public void Toggle()
@@ -88,6 +105,13 @@ namespace Eosat1
             if (shell.gameObject.activeSelf != cloudsOn) shell.gameObject.SetActive(cloudsOn);
             if (material != null)
             {
+                if (useRealCloudMap && !mapTried)
+                {
+                    mapTried = true;
+                    StartCoroutine(LoadCloudMap());
+                }
+                if (cloudMap != null && material.GetTexture("_CloudMap") != cloudMap) material.SetTexture("_CloudMap", cloudMap);
+                material.SetFloat("_UseMap", useRealCloudMap && cloudMap != null ? 1f : 0f);
                 material.SetFloat("_Coverage", coverage);
                 // moved by the simulation's clock, not the real one: paused = still, sped up = faster
                 DisplayState s = app.State;
@@ -102,6 +126,51 @@ namespace Eosat1
                     material.SetFloat("_Evolve", (float)evolve);
                 }
             }
+        }
+
+        /// <summary>The real cloud map: from this computer if it was downloaded before, else from NASA (then kept).</summary>
+        IEnumerator LoadCloudMap()
+        {
+            string cache = Path.Combine(Application.persistentDataPath, "eosat1_cloud_map.png");
+            byte[] bytes = null;
+            if (File.Exists(cache))
+            {
+                try { bytes = File.ReadAllBytes(cache); }
+                catch (System.Exception) { bytes = null; }
+            }
+            if (bytes == null)
+            {
+                using (UnityWebRequest req = UnityWebRequest.Get(cloudMapUrl))
+                {
+                    req.timeout = 60;
+                    yield return req.SendWebRequest();
+                    if (req.result != UnityWebRequest.Result.Success)
+                    {
+                        Debug.LogWarning("EOSAT-1 clouds: couldn't download the real cloud map (" + req.error + "), using drawn clouds");
+                        yield break;
+                    }
+                    bytes = req.downloadHandler.data;
+                }
+                try { File.WriteAllBytes(cache, bytes); }
+                catch (System.Exception) { }
+            }
+            // linear: the map's grey levels are cloud amounts, not colours
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true, true);
+            if (bytes == null || !tex.LoadImage(bytes) || tex.width < 64)
+            {
+                Destroy(tex);
+                try { if (File.Exists(cache)) File.Delete(cache); } catch (System.Exception) { }
+                Debug.LogWarning("EOSAT-1 clouds: the cloud map file wasn't a picture, using drawn clouds");
+                yield break;
+            }
+            tex.name = "EOSAT1 NASA Blue Marble clouds";
+            tex.wrapModeU = TextureWrapMode.Repeat;
+            tex.wrapModeV = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 8;
+            cloudMap = tex;
+            if (material != null) material.SetTexture("_CloudMap", cloudMap);
+            Debug.Log("EOSAT-1 clouds: real cloud map " + tex.width + " x " + tex.height);
         }
 
         void Build(Transform earth)

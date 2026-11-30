@@ -18,6 +18,10 @@ Shader "EOSAT1/Clouds"
         _Evolve ("Change so far (set from simulation time)", Float) = 0
         _MaxOctaves ("Most detail", Range(3, 10)) = 9
         _Exposure ("Brightness", Range(0.2, 2)) = 1.0
+        _CloudMap ("Real cloud map (NASA Blue Marble, white on black, equirectangular)", 2D) = "black" {}
+        _UseMap ("Use the real cloud map", Range(0, 1)) = 0
+        _MapContrast ("Real map: contrast", Range(0.5, 3)) = 1.35
+        _MapDetail ("Real map: extra fine detail close up", Range(0, 1)) = 0.45
         _NightLevel ("How much city light shows through at night", Range(0, 1)) = 0.6
     }
     SubShader
@@ -35,6 +39,8 @@ Shader "EOSAT1/Clouds"
             #pragma target 3.5
             #include "UnityCG.cginc"
 
+            sampler2D _CloudMap;
+            float _UseMap, _MapContrast, _MapDetail;
             float _Coverage, _Softness, _Opacity, _Scale, _Detail, _Swirl, _DriftAngle, _Evolve, _MaxOctaves, _Exposure, _NightLevel;
             float4 _EOSAT_SunDir;
 
@@ -124,6 +130,28 @@ Shader "EOSAT1/Clouds"
                 float lat = abs(d.y);
                 float bands = 0.06 * cos(lat * 9.0) - 0.04;
                 float cover = smoothstep(1.0 - _Coverage - bands, 1.0 - _Coverage - bands + _Softness, n);
+
+                // the real cloud map (EarthClouds downloads it): a day of real clouds seen by MODIS,
+                // the swirls, fronts and cloud streets of the real atmosphere, drifting like the noise;
+                // close up the noise adds the detail the map is too coarse for
+                if (_UseMap > 0.5)
+                {
+                    float lon = atan2(d.z, d.x) - a;
+                    float u = lon / 6.2831853 + 0.5;
+                    float v = asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5;
+                    float2 uv = float2(frac(u), v);
+                    // no seam where u wraps: take the smaller of the two derivatives
+                    float2 dx = float2(ddx(u), ddx(v)), dy = float2(ddy(u), ddy(v));
+                    float2 dx2 = float2(ddx(frac(u + 0.5)), dx.y), dy2 = float2(ddy(frac(u + 0.5)), dy.y);
+                    if (abs(dx2.x) < abs(dx.x)) dx.x = dx2.x;
+                    if (abs(dy2.x) < abs(dy.x)) dy.x = dy2.x;
+                    float m = tex2Dgrad(_CloudMap, uv, dx, dy).r;
+                    float shift = (_Coverage - 0.62) * 0.6;   // the coverage slider still works
+                    float mapCover = saturate((m - 0.06 + shift) * _MapContrast);
+                    float fine = lerp(1.0, saturate(0.55 + (n - 0.5) * 2.2), _MapDetail * saturate(octaves - 6.0));
+                    cover = saturate(mapCover * fine);
+                    n = lerp(n, 0.5 + 0.5 * m, 0.7);   // brighter tops where the map is thick
+                }
                 if (cover <= 0.002) discard;
 
                 float3 N = normalize(i.nWS);
