@@ -74,7 +74,7 @@ namespace Eosat1
         readonly Dictionary<long, Tile> tiles = new Dictionary<long, Tile>();
         readonly List<Tile> wanted = new List<Tile>();
         readonly List<Tile> scratch = new List<Tile>();
-        readonly List<MeshRenderer> shown = new List<MeshRenderer>();
+        readonly List<MeshRenderer> shown = new List<MeshRenderer>();   // drawn this frame
         readonly HashSet<long> wantedKeys = new HashSet<long>();
         ViewDirector views;
         Transform root;
@@ -112,14 +112,10 @@ namespace Eosat1
         {
             current = this;
             imageryOn = PlayerPrefs.GetInt(PrefKey, imageryOn ? 1 : 0) != 0;
-            RenderPipelineManager.beginCameraRendering += OnBeginCamera;
-            Camera.onPreCull += OnPreCullBuiltIn;
         }
 
         void OnDisable()
         {
-            RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
-            Camera.onPreCull -= OnPreCullBuiltIn;
             if (current == this) current = null;
         }
 
@@ -144,6 +140,7 @@ namespace Eosat1
             DisplayState s = app.State;
             bool want = imageryOn && views != null && views.CameraLive && space != null && !space.overview
                         && space.earth != null && s != null && s.Valid;
+            MaskCameras();
             if (!want)
             {
                 Hide();
@@ -160,7 +157,7 @@ namespace Eosat1
                 if (root != null) Destroy(root.gameObject);
                 root = new GameObject("Real Imagery (satellite camera)").transform;
                 root.SetParent(space.earth, false);
-                root.gameObject.layer = space.earth.gameObject.layer;
+                root.gameObject.layer = ImageryLayer;
                 foreach (Tile t in tiles.Values)
                 {
                     if (t.go != null) t.go.transform.SetParent(root, false);
@@ -295,6 +292,8 @@ namespace Eosat1
                     continue;
                 }
                 bool ok = t.req.result == UnityWebRequest.Result.Success;
+                if (!ok && failedInARow < 3)
+                    Debug.LogWarning("EOSAT-1 real imagery: tile " + t.z + "/" + t.x + "/" + t.y + " failed: " + t.req.error);
                 Texture2D tex = null;
                 if (ok)
                 {
@@ -312,6 +311,8 @@ namespace Eosat1
                     tex.anisoLevel = 4;
                     t.tex = tex;
                     t.failed = false;
+                    if (loadedEver == 0 && app != null)
+                        app.Say("Satellite camera: real imagery loading (Shift + C to turn it off)");
                     loadedEver++;
                     failedInARow = 0;
                 }
@@ -363,7 +364,7 @@ namespace Eosat1
             t.material.mainTexture = t.tex;
             t.material.renderQueue = 2501 + t.z;   // after the globe; finer tiles drawn over coarser ones
             t.go = new GameObject("Tile " + t.z + "/" + t.x + "/" + t.y);
-            t.go.layer = root.gameObject.layer;
+            t.go.layer = ImageryLayer;
             t.go.transform.SetParent(root, false);
             t.go.AddComponent<MeshFilter>().sharedMesh = t.mesh;
             t.renderer = t.go.AddComponent<MeshRenderer>();
@@ -372,7 +373,6 @@ namespace Eosat1
             t.renderer.receiveShadows = false;
             t.renderer.lightProbeUsage = LightProbeUsage.Off;
             t.renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-            t.renderer.enabled = false;   // switched on only while the satellite camera draws
         }
 
         /// <summary>One tile as a curved patch of the unit sphere (Earth-fixed axes, like the globe's mesh).</summary>
@@ -457,22 +457,26 @@ namespace Eosat1
         }
 
         // ------------------------------------------------------------------ only the satellite camera sees them
-        void OnBeginCamera(ScriptableRenderContext context, Camera cam)
-        {
-            ShowFor(cam);
-        }
+        // The tiles sit on their own layer: the satellite camera draws it, every other camera (the
+        // laptop view, the headset, the preview) has it taken out of its culling mask.
+        public const int ImageryLayer = 27;
+        Camera[] cams = new Camera[16];
 
-        void OnPreCullBuiltIn(Camera cam)
+        void MaskCameras()
         {
-            if (GraphicsSettings.currentRenderPipeline == null) ShowFor(cam);
-        }
-
-        void ShowFor(Camera cam)
-        {
-            if (shown.Count == 0) return;
-            bool on = alsoOnTheBigEarth || (views != null && cam == views.SatCamera);
-            for (int i = 0; i < shown.Count; i++)
-                if (shown[i] != null && shown[i].enabled != on) shown[i].enabled = on;
+            int n = Camera.allCamerasCount;
+            if (cams.Length < n) cams = new Camera[n + 8];
+            n = Camera.GetAllCameras(cams);
+            Camera sat = views != null ? views.SatCamera : null;
+            int bit = 1 << ImageryLayer;
+            if (sat != null && (sat.cullingMask & bit) == 0) sat.cullingMask |= bit;
+            for (int i = 0; i < n; i++)
+            {
+                Camera c = cams[i];
+                if (c == null || c == sat) continue;
+                int mask = alsoOnTheBigEarth ? (c.cullingMask | bit) : (c.cullingMask & ~bit);
+                if (c.cullingMask != mask) c.cullingMask = mask;
+            }
         }
     }
 }
