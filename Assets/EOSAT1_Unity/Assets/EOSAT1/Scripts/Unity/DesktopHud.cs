@@ -184,6 +184,19 @@ namespace Eosat1
             jamAnt.Text = delegate { return AntennaJammed ? "Free the antenna" : "Jam the antenna"; };
             jamAnt.On = delegate { return AntennaJammed; };
 
+            // ---- Live link: ask mission control for a deployment (smo-vr/1 channel 3)
+            Func<bool> live = delegate { return app.ActiveFeed == FeedKind.Tcp; };
+            Section ask = AddSection("ASK MISSION CONTROL", live);
+            ask.Extra = delegate
+            {
+                HeadsetRequests h = HeadsetRequests.Current;
+                return h == null ? "" : (h.Linked ? "LINKED" : "NO MCS");
+            };
+            AskButton(ask, "Panel 1", "1", "deploy_wing_my", "Ask the flight director to deploy solar panel 1 (-Y). It shows up on the mission control console; they send it or decline it.");
+            AskButton(ask, "Panel 2", "2", "deploy_wing_py", "Ask the flight director to deploy solar panel 2 (+Y).");
+            AskButton(ask, "Antenna", "3", "deploy_antenna", "Ask the flight director to deploy the antenna.");
+            AskButton(ask, "Both panels", "", "deploy_both_wings", "Ask the flight director to deploy both solar panels at once.");
+
             // ---- when the satellite is not ours to command
             Section note = AddSection("SATELLITE", delegate { return !app.CanCommand; });
             note.Note = "In this mode the satellite is commanded\nfrom mission control. Press M to switch\nto Sandbox and command it yourself.";
@@ -192,6 +205,22 @@ namespace Eosat1
             Section more = AddSection("HELP", null);
             Add(more, "All controls", "F1", "Open the help card: every key and what it does.", delegate { ToggleHelp(); });
             Add(more, "Main menu", "Esc", "Leave the simulation and go back to the mission control room.", delegate { LeaveToMenu(); });
+        }
+
+        void AskButton(Section s, string label, string key, string request, string tip)
+        {
+            Btn b = Add(s, "Ask: " + label, key, tip, delegate
+            {
+                if (HeadsetRequests.Current != null) HeadsetRequests.Current.Ask(request);
+            });
+            b.AltLabel = label + ": withdrawn";   // room for the longest answer
+            b.Text = delegate
+            {
+                HeadsetRequests h = HeadsetRequests.Current;
+                string st = h != null ? h.StateOf(request) : "";
+                return st.Length == 0 ? "Ask: " + label : label + ": " + st.ToLowerInvariant();
+            };
+            b.On = delegate { return HeadsetRequests.Current != null && HeadsetRequests.Current.Book.Open(request); };
         }
 
         static bool IsOut(DeployInfo d)

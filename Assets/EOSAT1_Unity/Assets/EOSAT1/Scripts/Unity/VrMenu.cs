@@ -66,6 +66,7 @@ namespace Eosat1
         readonly List<MenuButton> commandButtons = new List<MenuButton>();
         readonly List<MenuButton> timeButtons = new List<MenuButton>();
         MenuButton pauseButton, jamPanelButton, jamAntennaButton, sourceButton;
+        MenuButton panel1Button, panel2Button, antennaButton;
         MenuButton camButton, earthButton, pathButton, panelLineButton, axesButton, cameraLineButton;
         MenuButton zoomInButton, zoomOutButton, frameButton, padButton;
         readonly List<MenuButton> speedButtons = new List<MenuButton>();
@@ -299,9 +300,9 @@ namespace Eosat1
 
         void BuildSatellitePage(Transform p)
         {
-            Command(p, 0, 0, "OPEN PANEL 1", SandboxCommand.DeployWingMinusY);
-            Command(p, 1, 0, "OPEN PANEL 2", SandboxCommand.DeployWingPlusY);
-            Command(p, 2, 0, "OPEN ANTENNA", SandboxCommand.DeployAntenna);
+            panel1Button = Command(p, 0, 0, "OPEN PANEL 1", SandboxCommand.DeployWingMinusY);
+            panel2Button = Command(p, 1, 0, "OPEN PANEL 2", SandboxCommand.DeployWingPlusY);
+            antennaButton = Command(p, 2, 0, "OPEN ANTENNA", SandboxCommand.DeployAntenna);
             Command(p, 0, 1, "FOLD PANELS", SandboxCommand.StowWings);
             Command(p, 1, 1, "FOLD ANTENNA", SandboxCommand.StowAntenna);
             Command(p, 2, 1, "TUMBLE", SandboxCommand.AttitudeTumble);
@@ -637,6 +638,20 @@ namespace Eosat1
         }
 
         // ------------------------------------------------------------------ what the buttons say
+        static void AskLabel(MenuButton b, string name, string sandboxLabel, string request, bool live)
+        {
+            if (b == null) return;
+            if (!live)
+            {
+                SetLabel(b, sandboxLabel);
+                return;
+            }
+            b.Enabled = true;
+            HeadsetRequests h = HeadsetRequests.Current;
+            string st = h != null ? h.StateOf(request) : "";
+            SetLabel(b, st.Length == 0 ? "ASK: " + name : name + ": " + st);
+        }
+
         static void SetLabel(MenuButton b, string text)
         {
             if (b != null && b.Label != null && b.Label.text != text) b.Label.text = text;
@@ -655,6 +670,18 @@ namespace Eosat1
             for (int i = 0; i < commandButtons.Count; i++) commandButtons[i].Enabled = canCommand;
             for (int i = 0; i < timeButtons.Count; i++) timeButtons[i].Enabled = canTime;
             if (commandNote != null && commandNote.gameObject.activeSelf == canCommand) commandNote.gameObject.SetActive(!canCommand);
+
+            // Live link: the three deploy buttons ASK mission control instead (HeadsetRequests)
+            bool live = app.ActiveFeed == FeedKind.Tcp;
+            AskLabel(panel1Button, "PANEL 1", "OPEN PANEL 1", "deploy_wing_my", live);
+            AskLabel(panel2Button, "PANEL 2", "OPEN PANEL 2", "deploy_wing_py", live);
+            AskLabel(antennaButton, "ANTENNA", "OPEN ANTENNA", "deploy_antenna", live);
+            if (commandNote != null)
+            {
+                string note = live ? "Live link: the top row ASKS mission control; the flight director sends or declines.  SOURCE: Sandbox."
+                                   : "In this mode the satellite is commanded from mission control.  SOURCE switches to Sandbox.";
+                if (commandNote.text != note) commandNote.text = note;
+            }
 
             SetLabel(pauseButton, app.paused ? "PLAY" : "PAUSE");
             SetLabel(jamPanelButton, app.WingJammed ? "FREE THE PANEL" : "JAM A PANEL");

@@ -300,7 +300,15 @@ namespace Eosat1
         {
             if (!CanCommand || sandbox == null)
             {
-                Say("Commands go through mission control (switch to Sandbox to command locally)");
+                // Live link: a deployment is ASKED of mission control (smo-vr/1 channel 3, HeadsetRequests)
+                string request = HeadsetRequests.RequestFor(cmd);
+                if (active == FeedKind.Tcp && request != null && HeadsetRequests.Current != null)
+                {
+                    HeadsetRequests.Current.Ask(request);
+                    return;
+                }
+                Say(active == FeedKind.Tcp ? "Commands go through mission control (deployments can be asked for: 1, 2, 3)"
+                                           : "Commands go through mission control (switch to Sandbox to command locally)");
                 return;
             }
             sandbox.Command(cmd, sandboxT);
