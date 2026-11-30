@@ -90,6 +90,20 @@ namespace Eosat1
             rig = FindAnyObjectByType<VrRig>();
         }
 
+        /// <summary>The next viewpoint (V): around the satellite on the laptop, or the headset's viewpoints.</summary>
+        public void NextView()
+        {
+            if (VrPreview.Headset && rig != null) rig.NextViewpoint();
+            else SetView(view + 1);
+        }
+
+        /// <summary>Back to the first viewpoint (F).</summary>
+        public void FirstView()
+        {
+            if (VrPreview.Headset && rig != null) rig.FirstViewpoint();
+            else SetView(0);
+        }
+
         void SetView(int i)
         {
             view = (i % Views.Length + Views.Length) % Views.Length;

@@ -49,6 +49,8 @@ namespace Eosat1
         const double EarthR = 6371.0;
         static EarthImagery current;
 
+        public static EarthImagery Instance { get { return current; } }
+
         /// <summary>The imagery credit while real imagery is in the camera picture, else "".</summary>
         public static string CreditShowing
         {
@@ -197,7 +199,7 @@ namespace Eosat1
             return InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
         }
 
-        void Toggle()
+        public void Toggle()
         {
             imageryOn = !imageryOn;
             PlayerPrefs.SetInt(PrefKey, imageryOn ? 1 : 0);

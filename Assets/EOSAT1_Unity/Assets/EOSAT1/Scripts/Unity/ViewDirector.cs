@@ -60,6 +60,8 @@ namespace Eosat1
         public float minFieldOfViewDeg = 3f;
         [Tooltip("Which bands the picture shows (I cycles): true colour, false-colour infrared, NDVI.")]
         public CameraBands bands = CameraBands.TrueColour;
+        [Tooltip("The old VIEWS button panel at the top right. Its buttons now live on the control bar's CAMERA and VIEWS pages (DesktopHud).")]
+        public bool showViewsPanel = false;
         public SatCameraDisplay display = SatCameraDisplay.Off;
 
         [Header("Orbit path")]
@@ -687,7 +689,7 @@ namespace Eosat1
             }
 
             // the buttons (the laptop's screen, with or without a headset in use)
-            if (!HudStyle.ModalActive && !CleanCameraScreen && InputShim.MouseDown(0))
+            if (showViewsPanel && !HudStyle.ModalActive && !CleanCameraScreen && InputShim.MouseDown(0))
             {
                 LayoutButtons();
                 Vector2 m = InputShim.MousePosition();
@@ -834,6 +836,7 @@ namespace Eosat1
             float y = 12f + pad + head;
             for (int i = 0; i < ButtonCount; i++) buttonRects[i] = new Rect(x, y + i * (bh + gap), bw, bh);
             buttonPanel = new Rect(x - pad, 12f, bw + pad * 2f, pad * 2f + head + ButtonCount * bh + (ButtonCount - 1) * gap);
+            if (!showViewsPanel) buttonPanel = new Rect(Screen.width - 12f, 0f, 0f, 0f);   // the corner picture goes to the very top
         }
 
         static readonly string[] Tips =
@@ -1049,6 +1052,7 @@ namespace Eosat1
             }
 
             // the buttons
+            if (!showViewsPanel) return;
             HudStyle.DrawPanel(buttonPanel);
             HudStyle.Block(buttonPanel);
             if (HudStyle.ModalActive) mouse = new Vector2(-1e6f, -1e6f);

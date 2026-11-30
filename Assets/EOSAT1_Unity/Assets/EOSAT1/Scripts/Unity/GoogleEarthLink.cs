@@ -94,7 +94,7 @@ namespace Eosat1
         }
 
         // ------------------------------------------------------------------ opening it
-        void OpenEarthPro()
+        public void OpenEarthPro()
         {
             if (!StartServer()) return;
             Refresh();
@@ -116,7 +116,7 @@ namespace Eosat1
             Debug.Log("EOSAT-1: Google Earth live view: " + file + "  (served at " + ViewUrl + ")");
         }
 
-        void OpenWeb()
+        public void OpenWeb()
         {
             Refresh();
             if (!last.Valid)

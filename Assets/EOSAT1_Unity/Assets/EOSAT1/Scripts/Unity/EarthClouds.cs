@@ -68,16 +68,18 @@ namespace Eosat1
             if (mesh != null) Destroy(mesh);
         }
 
+        public void Toggle()
+        {
+            cloudsOn = !cloudsOn;
+            PlayerPrefs.SetInt(PrefKey, cloudsOn ? 1 : 0);
+            PlayerPrefs.Save();
+            if (app != null) app.Say(cloudsOn ? "Clouds on (X to hide them)" : "Clouds hidden (X to show them)");
+        }
+
         void Update()
         {
             if (app == null) return;
-            if (!HudStyle.ModalActive && !InputShim.Ctrl && InputShim.Down(KeyCode.X))
-            {
-                cloudsOn = !cloudsOn;
-                PlayerPrefs.SetInt(PrefKey, cloudsOn ? 1 : 0);
-                PlayerPrefs.Save();
-                app.Say(cloudsOn ? "Clouds on (X to hide them)" : "Clouds hidden (X to show them)");
-            }
+            if (!HudStyle.ModalActive && !InputShim.Ctrl && InputShim.Down(KeyCode.X)) Toggle();
 
             Transform earth = app.space != null ? app.space.earth : null;
             if (earth == null) return;

@@ -1,10 +1,10 @@
 // EOSAT-1 VR - the computer screen's controls, made for someone using the simulation for
 // the first time:
 //
-//   Control bar (bottom)  every action as a labelled button, grouped (time, solar panels and
-//                         antenna, pointing, faults), with the key that does the same shown
-//                         on the button. Buttons light up to show the current state.
-//                         Tab hides or shows the bar.
+//   Control bar (bottom)  every action as a labelled button, on three pages (SATELLITE,
+//                         CAMERA, VIEWS; TIME and MORE on all of them), with the key that does
+//                         the same shown on the button. Buttons light up to show the current
+//                         state. Tab: next page; Shift + Tab hides or shows the bar.
 //   Tooltips              rest the mouse on any button (here or in the Views panel) and a
 //                         sentence says what it does.
 //   Help card (F1)        all the keys on one card. It opens by itself the first time the
@@ -54,6 +54,8 @@ namespace Eosat1
         {
             public string Title = "";
             public string Note;
+            /// <summary>Which page of the bar it is on; -1 = every page.</summary>
+            public int Page = -1;
             public Func<bool> Visible;
             public Func<string> Extra;
             public readonly List<Btn> Buttons = new List<Btn>();
@@ -101,11 +103,12 @@ namespace Eosat1
 
         bool BarVisible { get { return infoPanel == null || infoPanel.showHelp; } }
 
-        Section AddSection(string title, Func<bool> visible)
+        Section AddSection(string title, Func<bool> visible, int onPage)
         {
             var s = new Section();
             s.Title = title;
             s.Visible = visible;
+            s.Page = onPage;
             sections.Add(s);
             return s;
         }
@@ -121,13 +124,46 @@ namespace Eosat1
             return b;
         }
 
+        // ------------------------------------------------------------------ the pages of the bar
+        // TIME and MORE are on every page; the rest is split in three (Tab goes to the next one):
+        //   SATELLITE  deploy, point, faults (Sandbox) / ask mission control (Live link)
+        //   CAMERA     the satellite camera: views, zoom, bands, imagery, Google Earth
+        //   VIEWS      what is drawn on the Earth and on the satellite, and where you look from
+        public static readonly string[] PageNames = { "SATELLITE", "CAMERA", "VIEWS" };
+        static readonly string[] PageTips =
+        {
+            "Open the panels and antenna, point the satellite, test faults (Sandbox), or ask mission control (Live link).",
+            "The satellite's own camera: corner or full screen, zoom, infrared and NDVI, real photos, Google Earth.",
+            "What is drawn on the Earth and on the satellite, and where you look from.",
+        };
+        const string PageKey = "eosat1.hud.page";
+        int page;
+
+        T Find<T>() where T : Component
+        {
+            T c = app.GetComponent<T>();
+            return c != null ? c : FindAnyObjectByType<T>();
+        }
+
+        ViewDirector Views { get { return cachedViews != null ? cachedViews : (cachedViews = FindAnyObjectByType<ViewDirector>()); } }
+        ViewDirector cachedViews;
+
+        public void SetPage(int p)
+        {
+            page = ((p % PageNames.Length) + PageNames.Length) % PageNames.Length;
+            PlayerPrefs.SetInt(PageKey, page);
+            if (infoPanel != null && !infoPanel.showHelp) infoPanel.showHelp = true;
+        }
+
         void BuildSections()
         {
+            page = Mathf.Clamp(PlayerPrefs.GetInt(PageKey, 0), 0, PageNames.Length - 1);
             Func<bool> canTime = delegate { return app.CanControlTime; };
             Func<bool> canCommand = delegate { return app.CanCommand; };
+            Func<bool> live = delegate { return app.ActiveFeed == FeedKind.Tcp; };
 
-            // ---- time
-            Section time = AddSection("TIME", canTime);
+            // ================================================================ every page: time
+            Section time = AddSection("TIME", canTime, -1);
             time.Extra = delegate { return app.paused ? "PAUSED" : "x" + app.Speed.ToString("0.##", Inv); };
             Btn pause = Add(time, "Pause", "Space", "Stop the clock, or start it again. You can still look around while it is paused.",
                             delegate { app.TogglePause(); });
@@ -142,8 +178,8 @@ namespace Eosat1
             Add(time, "Back 1 min", "←", "Jump one minute back in time.", delegate { app.JumpSeconds(-60); });
             Add(time, "Skip 1 min", "→", "Jump one minute forward in time.", delegate { app.JumpSeconds(60); });
 
-            // ---- solar panels and antenna
-            Section deploy = AddSection("SOLAR PANELS & ANTENNA", canCommand);
+            // ================================================================ page 1: SATELLITE
+            Section deploy = AddSection("SOLAR PANELS & ANTENNA", canCommand, 0);
             Btn p1 = Add(deploy, "Open panel 1", "1", "Unfold solar panel 1 (the one on the -Y side). It takes about 30 seconds.",
                          delegate { app.Command(SandboxCommand.DeployWingMinusY); });
             p1.On = delegate { return IsOut(app.State.WingMinusY); };
@@ -156,8 +192,7 @@ namespace Eosat1
             Add(deploy, "Fold panels", "6", "Fold both solar panels back against the body.", delegate { app.Command(SandboxCommand.StowWings); });
             Add(deploy, "Fold antenna", "7", "Fold the dish antenna back up.", delegate { app.Command(SandboxCommand.StowAntenna); });
 
-            // ---- pointing
-            Section point = AddSection("POINT THE SATELLITE", canCommand);
+            Section point = AddSection("POINT THE SATELLITE", canCommand, 0);
             Btn earth = Add(point, "Camera at Earth", "N", "Turn the satellite so its cameras look straight down at the Earth.",
                             delegate { app.Command(SandboxCommand.AttitudeNadir); });
             earth.On = delegate { return pointing == 1; };
@@ -171,8 +206,7 @@ namespace Eosat1
                              delegate { app.Command(SandboxCommand.AttitudeTumble); });
             tumble.On = delegate { return pointing == 4; };
 
-            // ---- faults
-            Section fault = AddSection("TEST A FAULT", canCommand);
+            Section fault = AddSection("TEST A FAULT", canCommand, 0);
             Btn jamPanel = Add(fault, "Jam a panel", "5", "Pretend a solar panel gets stuck part-way the next time it unfolds. Click again to free it.",
                                delegate { app.Command(SandboxCommand.ToggleWingJam); });
             jamPanel.AltLabel = "Free the panel";
@@ -184,9 +218,8 @@ namespace Eosat1
             jamAnt.Text = delegate { return AntennaJammed ? "Free the antenna" : "Jam the antenna"; };
             jamAnt.On = delegate { return AntennaJammed; };
 
-            // ---- Live link: ask mission control for a deployment (smo-vr/1 channel 3)
-            Func<bool> live = delegate { return app.ActiveFeed == FeedKind.Tcp; };
-            Section ask = AddSection("ASK MISSION CONTROL", live);
+            // Live link: ask mission control for a deployment (smo-vr/1 channel 3)
+            Section ask = AddSection("ASK MISSION CONTROL", live, 0);
             ask.Extra = delegate
             {
                 HeadsetRequests h = HeadsetRequests.Current;
@@ -197,13 +230,101 @@ namespace Eosat1
             AskButton(ask, "Antenna", "3", "deploy_antenna", "Ask the flight director to deploy the antenna.");
             AskButton(ask, "Both panels", "", "deploy_both_wings", "Ask the flight director to deploy both solar panels at once.");
 
-            // ---- when the satellite is not ours to command
-            Section note = AddSection("SATELLITE", delegate { return !app.CanCommand; });
+            Section note = AddSection("SATELLITE", delegate { return !app.CanCommand; }, 0);
             note.Note = "In this mode the satellite is commanded\nfrom mission control. Press M to switch\nto Sandbox and command it yourself.";
 
-            // ---- help
-            Section more = AddSection("HELP", null);
-            Add(more, "All controls", "F1", "Open the help card: every key and what it does.", delegate { ToggleHelp(); });
+            // ================================================================ page 2: CAMERA
+            Section cam = AddSection("SATELLITE CAMERA", null, 1);
+            cam.Extra = delegate
+            {
+                ViewDirector v = Views;
+                return v == null || !v.SatCameraOn ? "OFF" : v.fieldOfViewDeg.ToString("0.0", Inv) + "°";
+            };
+            Btn camBtn = Add(cam, "Camera", "C", "See what the satellite's camera sees. Press again for full screen, and once more to close.",
+                             delegate { if (Views != null) Views.CycleSatCamera(); });
+            camBtn.AltLabel = "Camera: full screen";
+            camBtn.Text = delegate
+            {
+                ViewDirector v = Views;
+                if (v == null || !v.SatCameraOn) return "Camera";
+                return v.display == SatCameraDisplay.Full ? "Camera: full screen" : "Camera: corner";
+            };
+            camBtn.On = delegate { return Views != null && Views.SatCameraOn; };
+            Add(cam, "Zoom in", "]", "Narrow the view. The real imager is 29.9 degrees wide (273 km); past that it is a digital zoom.",
+                delegate { if (Views != null) Views.ZoomSatCamera(1f); });
+            Add(cam, "Zoom out", "[", "Widen the view.", delegate { if (Views != null) Views.ZoomSatCamera(-1f); });
+            Btn bands = Add(cam, "Bands: colour", "I", "Which of the imager's bands to show: true colour, false-colour infrared (plants turn red), or NDVI (plant health). The infrared is simulated from the colour picture.",
+                            delegate { if (Views != null) Views.CycleBands(); });
+            bands.AltLabel = "Bands: infrared";
+            bands.Text = delegate
+            {
+                ViewDirector v = Views;
+                CameraBands b = v != null ? v.bands : CameraBands.TrueColour;
+                return b == CameraBands.Infrared ? "Bands: infrared" : b == CameraBands.Ndvi ? "Bands: NDVI" : "Bands: colour";
+            };
+            bands.On = delegate { return Views != null && Views.bands != CameraBands.TrueColour; };
+            Btn real = Add(cam, "Real photos", "Shift C", "Real satellite photos of the ground in the camera view (needs the internet). Off: the drawn Earth.",
+                           delegate { if (EarthImagery.Instance != null) EarthImagery.Instance.Toggle(); });
+            real.On = delegate { return EarthImagery.Instance != null && EarthImagery.Instance.imageryOn; };
+            Add(cam, "Google Earth", "E", "Open Google Earth Pro and have it follow the camera live (needs Earth Pro installed).",
+                delegate { GoogleEarthLink g = Find<GoogleEarthLink>(); if (g != null) g.OpenEarthPro(); });
+            Add(cam, "Earth on the web", "Shift E", "Open the same spot in Google Earth in the browser (a snapshot, it doesn't follow).",
+                delegate { GoogleEarthLink g = Find<GoogleEarthLink>(); if (g != null) g.OpenWeb(); });
+            Btn line = Add(cam, "Camera line", "B", "Show the line the camera looks along and the patch of Earth it sees.",
+                           delegate { app.ToggleBoresight(); });
+            line.On = delegate { return app.satelliteView != null && app.satelliteView.BoresightVisible; };
+
+            // ================================================================ page 3: VIEWS
+            Section onEarth = AddSection("ON THE EARTH", null, 2);
+            Btn clouds = Add(onEarth, "Clouds", "X", "Clouds over the whole Earth. They drift while the simulation runs.",
+                             delegate { EarthClouds c = Find<EarthClouds>(); if (c != null) c.Toggle(); });
+            clouds.On = delegate { EarthClouds c = Find<EarthClouds>(); return c != null && c.cloudsOn; };
+            Btn stations = Add(onEarth, "Ground stations", "U", "The five ground stations and the ring around each where it can hear the satellite. Green = in contact, amber = a pass is coming.",
+                               delegate { GroundStations g = Find<GroundStations>(); if (g != null) g.Toggle(); });
+            stations.On = delegate { GroundStations g = Find<GroundStations>(); return g != null && g.stationsOn; };
+            Btn strip = Add(onEarth, "Imaging strip", "Shift O", "The 273 km strip the imager sweeps over the ground behind the satellite (amber while imaging).",
+                            delegate { ImagingStrip st = Find<ImagingStrip>(); if (st != null) st.Toggle(); });
+            strip.On = delegate { ImagingStrip st = Find<ImagingStrip>(); return st != null && st.stripOn; };
+            Btn path = Add(onEarth, "Orbit path", "O", "The line the satellite follows around the Earth. Violet means it is in the Earth's shadow.",
+                           delegate { if (Views != null) Views.TogglePath(); });
+            path.On = delegate { return Views != null && Views.PathVisible; };
+
+            Section onSat = AddSection("ON THE SATELLITE", null, 2);
+            Btn arrow = Add(onSat, "Pointing arrow", "Shift G", "What the attitude control is aiming at (Earth, the Sun, a target) and how far off it still is.",
+                            delegate { PointingView pv = Find<PointingView>(); if (pv != null) pv.Toggle(); });
+            arrow.On = delegate { PointingView pv = Find<PointingView>(); return pv != null && pv.arrowOn; };
+            Btn faces = Add(onSat, "Power per face", "Shift P", "Each face glows with the power its cells make; the strings and load shedding show under the battery (power channel).",
+                            delegate { if (Views != null) Views.ToggleFacePower(); });
+            faces.On = delegate { return CubeSatModel.FacePowerView; };
+            Btn axes = Add(onSat, "Body axes", "G", "The three arrows fixed to the satellite: X = flight direction, Y = solar panel axis, Z = camera.",
+                           delegate { app.ToggleAxes(); });
+            axes.On = delegate { return app.satelliteView != null && app.satelliteView.AxesVisible; };
+            Btn panelLine = Add(onSat, "Panel line", "P", "The orange line that points the way the open solar panels face. Aim it at the Sun for full power.",
+                                delegate { if (Views != null) Views.TogglePanelAxes(); });
+            panelLine.On = delegate { return Views != null && Views.PanelAxesVisible; };
+
+            Section look = AddSection("LOOK FROM", null, 2);
+            Btn whole = Add(look, "Whole Earth", "Z", "Zoom right out: the Earth as a globe with the satellite going round it and the Moon at its true distance.",
+                            delegate { if (Views != null) Views.ToggleOverview(); });
+            whole.AltLabel = "Back to the satellite";
+            whole.Text = delegate { return Views != null && Views.Overview ? "Back to the satellite" : "Whole Earth"; };
+            whole.On = delegate { return Views != null && Views.Overview; };
+            Add(look, "Next angle", "V", "Move to the next viewpoint around the satellite.",
+                delegate { DesktopControls d = Find<DesktopControls>(); if (d != null) d.NextView(); });
+            Add(look, "First angle", "F", "Back to the first viewpoint.",
+                delegate { DesktopControls d = Find<DesktopControls>(); if (d != null) d.FirstView(); });
+            Btn frame = Add(look, "Earth below", "L", "Switch between the Earth always below you and the stars staying fixed (the Earth then turns past).",
+                            delegate { app.ToggleViewFrame(); });
+            frame.AltLabel = "Stars fixed";
+            frame.Text = delegate { return app.space == null || app.space.viewFrame == SpaceScene.ViewFrame.EarthBelow ? "Earth below" : "Stars fixed"; };
+
+            // ================================================================ every page: more
+            Section more = AddSection("MORE", null, -1);
+            Btn source = Add(more, "Source", "M", "Where the satellite's data comes from: Sandbox (this computer), Replay (a recording) or Live link (the course simulator).",
+                             delegate { app.CycleFeed(); });
+            source.AltLabel = "Live link";
+            source.Text = delegate { return app.ActiveFeed == FeedKind.Tcp ? "Live link" : app.ActiveFeed == FeedKind.Replay ? "Replay" : "Sandbox"; };
+            Add(more, "All controls", "F1", "Open the help card: every key and what it does, page by page.", delegate { ToggleHelp(); });
             Add(more, "Main menu", "Esc", "Leave the simulation and go back to the mission control room.", delegate { LeaveToMenu(); });
         }
 
@@ -280,15 +401,30 @@ namespace Eosat1
                     helpOpen = false;
                     EscapeFrame = Time.frameCount;
                 }
-                else if (InputShim.MouseDown(0)) helpOpen = false;
+                else if (InputShim.Down(KeyCode.RightArrow)) helpPage = (helpPage + 1) % HelpPageNames.Length;
+                else if (InputShim.Down(KeyCode.LeftArrow)) helpPage = (helpPage + HelpPageNames.Length - 1) % HelpPageNames.Length;
+                else if (InputShim.MouseDown(0))
+                {
+                    Vector2 m = HudStyle.Mouse();
+                    int hit = -1;
+                    for (int i = 0; i < helpTabs.Length; i++) if (helpTabs[i].Contains(m)) hit = i;
+                    if (hit >= 0) helpPage = hit;
+                    else helpOpen = false;
+                }
                 return;
             }
             if (HudStyle.ModalActive) return;   // the click that closed the card is not for a button
 
             if (InputShim.Down(KeyCode.Tab) && infoPanel != null)
             {
-                infoPanel.showHelp = !infoPanel.showHelp;
-                app.Say(infoPanel.showHelp ? "Control bar shown" : "Control bar hidden (Tab brings it back)");
+                bool shiftTab = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
+                if (shiftTab)
+                {
+                    infoPanel.showHelp = !infoPanel.showHelp;
+                    app.Say(infoPanel.showHelp ? "Control bar shown" : "Control bar hidden (Tab brings it back)");
+                }
+                else if (!infoPanel.showHelp) infoPanel.showHelp = true;
+                else SetPage(page + 1);
             }
 
             if (Time.unscaledTime >= nextState)
@@ -301,6 +437,13 @@ namespace Eosat1
             if (BarVisible && !ViewDirector.CleanCameraScreen && InputShim.MouseDown(0))
             {
                 Vector2 m = ToBar(HudStyle.Mouse());
+                for (int i = 0; i < PageNames.Length; i++)
+                {
+                    if (!tabRect[i].Contains(m)) continue;
+                    usedBar = true;
+                    SetPage(i);
+                    return;
+                }
                 for (int i = 0; i < shown.Count; i++)
                 {
                     List<Btn> list = shown[i].Buttons;
@@ -351,6 +494,15 @@ namespace Eosat1
             s.W = s.Cols * s.ColW + (s.Cols - 1) * gap + pad * 2f;
         }
 
+        readonly Rect[] tabRect = new Rect[3];
+        readonly float[] tabW = new float[3];
+        Rect tabHint;
+
+        static string PageTitle(int i)
+        {
+            return (i + 1).ToString(Inv) + "   " + PageNames[i];
+        }
+
         void Layout()
         {
             HudStyle.Ensure();
@@ -367,6 +519,7 @@ namespace Eosat1
             {
                 Section s = sections[i];
                 if (s.Visible != null && !s.Visible()) continue;
+                if (s.Page >= 0 && s.Page != page) continue;
                 Measure(s);
                 natural += s.W + (shown.Count > 0 ? sectionGap : 0f);
                 shown.Add(s);
@@ -398,11 +551,27 @@ namespace Eosat1
             scale = Mathf.Min(1f, avail / widest);
 
             float lineH = pad * 2f + headH + buttonH * 2f + gap;
-            float totalH = lineStart.Count * lineH + Mathf.Max(0, lineStart.Count - 1) * sectionGap;
+            float tabH = Mathf.Round(buttonH * 0.95f);
+            float totalH = lineStart.Count * lineH + Mathf.Max(0, lineStart.Count - 1) * sectionGap + tabH + sectionGap;
             pivot = new Vector2(Screen.width * 0.5f, Screen.height - Margin);
             barTopOnScreen = pivot.y - totalH * scale;
 
-            float y = pivot.y - totalH;
+            // the page tabs, centred above the sections
+            float tabsW = 0f;
+            for (int i = 0; i < PageNames.Length; i++)
+            {
+                tabW[i] = Mathf.Ceil(HudStyle.ButtonWidth(PageTitle(i), "") + u * 0.6f);
+                tabsW += tabW[i] + (i > 0 ? gap : 0f);
+            }
+            float tx = Mathf.Round(pivot.x - tabsW * 0.5f), ty = pivot.y - totalH;
+            for (int i = 0; i < PageNames.Length; i++)
+            {
+                tabRect[i] = new Rect(tx, ty, tabW[i], tabH);
+                tx += tabW[i] + gap;
+            }
+            tabHint = new Rect(tx + gap, ty, u * 18f, tabH);
+
+            float y = pivot.y - totalH + tabH + sectionGap;
             for (int line = 0; line < lineStart.Count; line++)
             {
                 int from = lineStart[line];
@@ -448,13 +617,23 @@ namespace Eosat1
                 GUI.matrix = Matrix4x4.TRS(new Vector3(pivot.x * (1f - scale), pivot.y * (1f - scale), 0f), Quaternion.identity,
                                            new Vector3(scale, scale, 1f));
                 Vector2 m = helpOpen ? new Vector2(-1e6f, -1e6f) : ToBar(mouse);
+                for (int i = 0; i < PageNames.Length; i++)
+                {
+                    bool hover = tabRect[i].Contains(m);
+                    HudStyle.DrawButton(tabRect[i], PageTitle(i), "", i == page, hover);
+                    HudStyle.Block(ToScreen(tabRect[i]));
+                    if (hover) HudStyle.SetTip(ToScreen(tabRect[i]), PageTips[i]);
+                }
+                var hint = new GUIContent("<b>Tab</b> next page     <b>Shift+Tab</b> hide");
+                GUI.Label(new Rect(tabHint.x, tabHint.y + (tabHint.height - HudStyle.SmallDim.CalcSize(hint).y) * 0.5f, tabHint.width, tabHint.height),
+                          hint, HudStyle.SmallDim);
                 for (int i = 0; i < shown.Count; i++) DrawSection(shown[i], m, u);
                 GUI.matrix = old;
                 above = barTopOnScreen - Mathf.Round(u * 0.5f);
             }
             else
             {
-                var c = new GUIContent("<b>Tab</b>  show the controls        <b>F1</b>  help");
+                var c = new GUIContent("<b>Tab</b>  show the controls        <b>F1</b>  all the keys");
                 Vector2 cs = HudStyle.Small.CalcSize(c);
                 float cp = Mathf.Round(u * 0.6f);
                 var r = new Rect(Margin, Screen.height - Margin - cs.y - cp, cs.x + cp * 2f, cs.y + cp);
@@ -541,70 +720,117 @@ namespace Eosat1
         }
 
         // ------------------------------------------------------------------ the help card
-        // title, column (0-2), then key / what it does pairs
-        static readonly string[][] Help =
+        // four pages (click a tab, or ← →); each: title, then groups of (heading, column 0/1, key, what...)
+        static readonly string[] HelpPageNames = { "BASICS", "SATELLITE", "CAMERA & VIEWS", "HEADSET" };
+        static readonly string[][][] HelpPages =
         {
-            new[] { "LOOK AROUND", "0",
-                    "Drag", "look around the satellite",
-                    "Scroll", "zoom in and out",
-                    "V", "next camera angle",
-                    "F", "back to the first angle",
-                    "Z", "see the whole Earth",
-                    "C", "the satellite's own camera (Shift+C real imagery)",
-                    "I", "camera bands: colour / infrared / NDVI",
-                    "E", "Google Earth: the real view (Shift+E web)",
-                    "X", "clouds on / off" },
-            new[] { "TIME", "0",
-                    "Space", "pause / play",
-                    "=    -", "faster / slower",
-                    "→    ←", "skip / go back 1 minute",
-                    "Backspace", "start again" },
-            new[] { "SATELLITE  (Sandbox mode)", "1",
-                    "1    2", "open solar panel 1 / 2",
-                    "3", "open the antenna",
-                    "6", "fold the solar panels",
-                    "7", "fold the antenna",
-                    "N", "point the camera at Earth",
-                    "S", "point the panels at the Sun",
-                    "R", "roll 25 degrees to image",
-                    "T", "tumble",
-                    "5", "jam a panel (test a fault)",
-                    "4", "jam the antenna (test a fault)",
-                    "1  2  3", "Live link: ASK mission control to deploy" },
-            new[] { "SHOW AND HIDE", "2",
-                    "O", "orbit path   (Shift+O imaging strip)",
-                    "P", "solar panel line   (Shift+P power per face)",
-                    "G", "body axes   (Shift+G pointing arrow)",
-                    "U", "ground stations and their coverage",
-                    "B", "camera line and footprint",
-                    "L", "view: Earth below / fixed stars",
-                    "M", "data source",
-                    "H", "status panel",
-                    "Tab", "control bar",
-                    "F1", "this help",
-                    "Esc", "main menu" },
+            new[]
+            {
+                new[] { "LOOK AROUND", "0",
+                        "Drag", "look around the satellite",
+                        "Scroll", "zoom in and out",
+                        "V", "next viewpoint",
+                        "F", "back to the first viewpoint",
+                        "Z", "the whole Earth (and back)",
+                        "L", "Earth below / stars fixed" },
+                new[] { "TIME", "0",
+                        "Space", "pause / play",
+                        "=    -", "faster / slower",
+                        "→    ←", "skip / go back 1 minute",
+                        "Backspace", "start again" },
+                new[] { "THE SCREEN", "1",
+                        "Tab", "next page of the control bar",
+                        "Shift+Tab", "hide / show the control bar",
+                        "H", "status panel (top left)",
+                        "M", "data source: Sandbox / Replay / Live link",
+                        "F1", "this help",
+                        "Esc", "main menu" },
+            },
+            new[]
+            {
+                new[] { "SANDBOX: COMMAND IT YOURSELF", "0",
+                        "1    2", "open solar panel 1 / 2",
+                        "3", "open the antenna",
+                        "6", "fold the solar panels",
+                        "7", "fold the antenna",
+                        "N", "point the camera at Earth",
+                        "S", "point the panels at the Sun",
+                        "R", "roll 25 degrees to image",
+                        "T", "tumble" },
+                new[] { "TEST A FAULT (SANDBOX)", "1",
+                        "5", "jam a panel / free it",
+                        "4", "jam the antenna / free it" },
+                new[] { "LIVE LINK: MISSION CONTROL DECIDES", "1",
+                        "1    2", "ask to open solar panel 1 / 2",
+                        "3", "ask to open the antenna",
+                        "", "the flight director sends or declines it",
+                        "", "on 9090: log drawer > VR requests" },
+            },
+            new[]
+            {
+                new[] { "SATELLITE CAMERA", "0",
+                        "C", "corner picture / full screen / off",
+                        "[    ]", "zoom out / in (real view: 29.9°)",
+                        "I", "bands: colour / infrared / NDVI",
+                        "Shift+C", "real satellite photos on / off",
+                        "E", "Google Earth Pro, following live",
+                        "Shift+E", "Google Earth on the web",
+                        "B", "camera line and footprint" },
+                new[] { "ON THE EARTH", "1",
+                        "X", "clouds",
+                        "U", "ground stations and coverage",
+                        "Shift+O", "the imager's strip on the ground",
+                        "O", "orbit path" },
+                new[] { "ON THE SATELLITE", "1",
+                        "Shift+G", "pointing arrow (what it aims at)",
+                        "Shift+P", "power per face, strings",
+                        "G", "body axes (X, Y, Z)",
+                        "P", "solar panel line" },
+            },
+            new[]
+            {
+                new[] { "HEADSET ON, NO CONTROLLERS", "0",
+                        "K", "controllers on / off",
+                        "Mouse", "follows where you look",
+                        "Left click", "press what you look at",
+                        "Right click", "open / close the VR menu",
+                        "C  (twice)", "the camera fills your view" },
+                new[] { "THE DRAWN LAPTOP", "1",
+                        "J", "place it (controllers on its sides)",
+                        "Shift+J", "hide / show it",
+                        "Ctrl+arrows", "nudge it into place",
+                        "Ctrl+J", "typing test to check it lines up" },
+                new[] { "WITHOUT A HEADSET", "1",
+                        "F9  or  `", "preview what the headset sees" },
+            },
         };
+        int helpPage;
+        readonly Rect[] helpTabs = new Rect[4];   // on screen, for clicks
 
         void DrawHelp(float u)
         {
             HudStyle.Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0.01f, 0.03f, 0.72f));
 
             float cardPad = Mathf.Round(u * 1.6f);
-            float keyW = Mathf.Round(u * 6.4f), textW = Mathf.Round(u * 16f), colGap = Mathf.Round(u * 1.6f);
+            float keyW = Mathf.Round(u * 7.2f), textW = Mathf.Round(u * 17f), colGap = Mathf.Round(u * 2f);
             float rowH = Mathf.Round(u * 1.5f), groupHead = Mathf.Round(u * 2.1f), groupGap = Mathf.Round(u * 0.9f);
-            float titleH = Mathf.Round(u * 2.4f), subH = Mathf.Round(u * 2.2f), footH = Mathf.Round(u * 2.4f);
+            float titleH = Mathf.Round(u * 2.4f), subH = Mathf.Round(u * 2.2f), tabsH = Mathf.Round(u * 2.6f), footH = Mathf.Round(u * 2.4f);
 
-            // how tall is each column?
-            float[] colH = new float[3];
-            for (int g = 0; g < Help.Length; g++)
+            // the card is as tall as the tallest page, so it doesn't jump when the page changes
+            float bodyH = 0f;
+            foreach (string[][] pg in HelpPages)
             {
-                int col = Help[g][1][0] - '0';
-                if (colH[col] > 0f) colH[col] += groupGap;
-                colH[col] += groupHead + (Help[g].Length - 2) / 2 * rowH;
+                float[] ch = new float[2];
+                foreach (string[] grp in pg)
+                {
+                    int col = grp[1][0] - '0';
+                    if (ch[col] > 0f) ch[col] += groupGap;
+                    ch[col] += groupHead + (grp.Length - 2) / 2 * rowH;
+                }
+                bodyH = Mathf.Max(bodyH, Mathf.Max(ch[0], ch[1]));
             }
-            float bodyH = Mathf.Max(colH[0], Mathf.Max(colH[1], colH[2]));
-            float w = cardPad * 2f + 3f * (keyW + textW) + 2f * colGap;
-            float h = cardPad * 2f + titleH + subH + bodyH + footH;
+            float w = cardPad * 2f + 2f * (keyW + textW) + colGap;
+            float h = cardPad * 2f + titleH + subH + tabsH + bodyH + footH;
 
             // shrink the whole card if the window is small
             float s = Mathf.Min(1f, Mathf.Min((Screen.width - 24f) / w, (Screen.height - 24f) / h));
@@ -617,18 +843,37 @@ namespace Eosat1
             float x0 = card.x + cardPad, y0 = card.y + cardPad;
             GUI.Label(new Rect(x0, y0, w - cardPad * 2f, titleH), HudStyle.Spaced("HOW TO USE THE SIMULATION"), HudStyle.Title);
             var sub = new GUIContent(headsetShown
-                ? "Someone is in the headset: this screen shows what they see, and every button and key works for them too (the camera is theirs)."
+                ? "Someone is in the headset: this screen shows what they see, and every button and key works for them too."
                 : "You are next to the satellite, 500 km above the Earth. Every button on screen does the same as its key.");
             var subStyle = new GUIStyle(HudStyle.Dim);
             subStyle.alignment = TextAnchor.MiddleCenter;
             GUI.Label(new Rect(x0, y0 + titleH, w - cardPad * 2f, subH), sub, subStyle);
-            HudStyle.Fill(new Rect(x0, y0 + titleH + subH - Mathf.Round(u * 0.3f), w - cardPad * 2f, 1f), HudStyle.WithAlpha(HudStyle.Accent, 0.35f));
 
-            float[] colY = new float[3];
-            float top = y0 + titleH + subH + Mathf.Round(u * 0.4f);
-            for (int g = 0; g < Help.Length; g++)
+            // the page tabs
+            Vector2 mouse = HudStyle.Mouse();
+            float tabGap = Mathf.Round(u * 0.4f), tabH = Mathf.Round(u * 1.9f);
+            float[] tw = new float[HelpPageNames.Length];
+            float all = 0f;
+            for (int i = 0; i < tw.Length; i++)
             {
-                string[] rows = Help[g];
+                tw[i] = Mathf.Ceil(HudStyle.ButtonWidth(HelpPageNames[i], "") + u * 0.8f);
+                all += tw[i] + (i > 0 ? tabGap : 0f);
+            }
+            float tx = Mathf.Round(centre.x - all * 0.5f), ty = y0 + titleH + subH;
+            for (int i = 0; i < tw.Length; i++)
+            {
+                var r = new Rect(tx, ty, tw[i], tabH);
+                // the same rectangle on screen (the card may be shrunk about the centre)
+                helpTabs[i] = new Rect(centre.x + (r.x - centre.x) * s, centre.y + (r.y - centre.y) * s, r.width * s, r.height * s);
+                HudStyle.DrawButton(r, HelpPageNames[i], "", i == helpPage, helpTabs[i].Contains(mouse));
+                tx += tw[i] + tabGap;
+            }
+            HudStyle.Fill(new Rect(x0, ty + tabsH - Mathf.Round(u * 0.35f), w - cardPad * 2f, 1f), HudStyle.WithAlpha(HudStyle.Accent, 0.35f));
+
+            float[] colY = new float[2];
+            float top = ty + tabsH + Mathf.Round(u * 0.3f);
+            foreach (string[] rows in HelpPages[helpPage])
+            {
                 int col = rows[1][0] - '0';
                 float x = x0 + col * (keyW + textW + colGap);
                 if (colY[col] > 0f) colY[col] += groupGap;
@@ -637,14 +882,15 @@ namespace Eosat1
                 y += groupHead;
                 for (int i = 2; i + 1 < rows.Length; i += 2)
                 {
-                    GUI.Label(new Rect(x, y, keyW, rowH), "<b><color=" + HudStyle.AccentHex + ">" + rows[i] + "</color></b>", HudStyle.Text);
-                    GUI.Label(new Rect(x + keyW, y, textW, rowH), rows[i + 1], HudStyle.Text);
+                    if (rows[i].Length > 0)
+                        GUI.Label(new Rect(x, y, keyW, rowH), "<b><color=" + HudStyle.AccentHex + ">" + rows[i] + "</color></b>", HudStyle.Text);
+                    GUI.Label(new Rect(x + keyW, y, textW, rowH), rows[i].Length > 0 ? rows[i + 1] : "<color=" + HudStyle.DimHex + ">" + rows[i + 1] + "</color>", HudStyle.Text);
                     y += rowH;
                 }
                 colY[col] = y - top;
             }
 
-            var foot = new GUIContent("Click anywhere, or press <b>F1</b> or <b>Esc</b>, to close.   Rest the mouse on any button to see what it does.");
+            var foot = new GUIContent("<b>←  →</b> or click a tab for the other pages.   Click anywhere else, <b>F1</b> or <b>Esc</b> to close.");
             var footStyle = new GUIStyle(HudStyle.Dim);
             footStyle.alignment = TextAnchor.LowerCenter;
             GUI.Label(new Rect(x0, card.yMax - cardPad - footH, w - cardPad * 2f, footH), foot, footStyle);
