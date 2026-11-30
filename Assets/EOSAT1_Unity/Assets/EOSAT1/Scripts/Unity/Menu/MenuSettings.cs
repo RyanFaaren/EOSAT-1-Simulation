@@ -22,9 +22,9 @@ namespace Eosat1
         const string KeyHints = "eosat1.menu.hints";
         const string KeySnap = "eosat1.menu.snapTurn";
         const string KeyHost = "eosat1.menu.simHost";
-        // a new name on purpose: the old "eosat1.menu.satModel" defaulted to the CubeSat, and a
-        // computer that ever saved it would keep showing the CubeSat after EOS SAT-1 became the default again
-        const string KeyModel = "eosat1.menu.cubeSat";
+        // a fresh name on purpose, so a choice saved while the CubeSat was the default
+        // ("eosat1.menu.model", 26-30 Nov) doesn't keep EOS SAT-1 hidden now that it is the default again
+        const string KeyModel = "eosat1.menu.satellite";
         const string KeyJetSound = "eosat1.menu.jetpackSound";
         const string KeyControllers = "eosat1.menu.vrControllers";
 
@@ -125,10 +125,11 @@ namespace Eosat1
         public static float SnapTurnDegrees { get { return SnapChoices[SnapChoice]; } }
 
         /// <summary>
-        /// Which satellite to draw. False (the default): the detailed EOS SAT-1 model from the scene,
-        /// the real satellite the client asked for. True: the course's 6U CubeSat (ICD smo-vr/1 issue 2,
-        /// section 6b: 0.100 x 0.226 x 0.366 m bus, fixed flap wings, 4 UHF elements on the zenith deck).
-        /// Read live by SatelliteView, so it also works when the demo scene is opened directly.
+        /// Which satellite to draw. False (the default): the detailed EOS SAT-1 model from the scene, the
+        /// diamond-shaped one built from the real satellite's pictures, with the folding dish antenna.
+        /// True: the course's rectangular 6U CubeSat (ICD smo-vr/1 issue 2, section 6b: 0.100 x 0.226 x
+        /// 0.366 m bus, fixed flap wings), wearing the EOS SAT-1 model's materials, with the same dish on
+        /// its zenith deck. Read live by SatelliteView, so it also works when the demo scene is opened directly.
         /// </summary>
         public static bool UseCubeSat
         {

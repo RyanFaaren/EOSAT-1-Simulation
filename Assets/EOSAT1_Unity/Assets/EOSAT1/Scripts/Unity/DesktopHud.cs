@@ -150,11 +150,11 @@ namespace Eosat1
             Btn p2 = Add(deploy, "Open panel 2", "2", "Unfold solar panel 2 (the one on the +Y side). It takes about 30 seconds.",
                          delegate { app.Command(SandboxCommand.DeployWingPlusY); });
             p2.On = delegate { return IsOut(app.State.WingPlusY); };
-            Btn ant = Add(deploy, "Open antenna", "3", "Unfold the radio antenna on top of the satellite.",
+            Btn ant = Add(deploy, "Open antenna", "3", "Unfold the dish antenna on top of the satellite.",
                           delegate { app.Command(SandboxCommand.DeployAntenna); });
             ant.On = delegate { return IsOut(app.State.Antenna); };
             Add(deploy, "Fold panels", "6", "Fold both solar panels back against the body.", delegate { app.Command(SandboxCommand.StowWings); });
-            Add(deploy, "Fold antenna", "7", "Fold the antenna back down.", delegate { app.Command(SandboxCommand.StowAntenna); });
+            Add(deploy, "Fold antenna", "7", "Fold the dish antenna back up.", delegate { app.Command(SandboxCommand.StowAntenna); });
 
             // ---- pointing
             Section point = AddSection("POINT THE SATELLITE", canCommand);
@@ -578,7 +578,7 @@ namespace Eosat1
             GUI.Label(new Rect(x0, y0, w - cardPad * 2f, titleH), HudStyle.Spaced("HOW TO USE THE SIMULATION"), HudStyle.Title);
             var sub = new GUIContent(headsetShown
                 ? "Someone is in the headset: this screen shows what they see, and every button and key works for them too (the camera is theirs)."
-                : "You are next to EOS SAT-1, life size, 500 km above the Earth. Every button on screen does the same as its key.");
+                : "You are next to the satellite, 500 km above the Earth. Every button on screen does the same as its key.");
             var subStyle = new GUIStyle(HudStyle.Dim);
             subStyle.alignment = TextAnchor.MiddleCenter;
             GUI.Label(new Rect(x0, y0 + titleH, w - cardPad * 2f, subH), sub, subStyle);

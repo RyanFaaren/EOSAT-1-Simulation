@@ -1,11 +1,13 @@
-// EOSAT-1 VR - shows what is deployed: two solar wings and the UHF antenna.
+// EOSAT-1 VR - shows what is deployed: two solar wings and the antenna.
 // Wing states STOWED -> DEPLOYING (fraction 0..1 over ~30 s) -> DEPLOYED.
-// Antenna STOWED / DEPLOYED / JAMMED. A jam is made obvious: one element stuck
-// part-way and shaking, a pulsing red halo, and a floating label.
+// Antenna STOWED / DEPLOYED / JAMMED. The antenna is drawn as a folding dish (DishAntenna) on
+// the top face (-Z) at the solar-panel end (-X), in place of the course's two UHF tape springs,
+// which stay in the scene, hidden. A jam is made obvious: one wing of the dish stuck part-way
+// and shaking, a pulsing red halo on it, and a floating label.
 // A solar panel can be JAMMED too: it stops where the data says, shakes on its hinge,
 // and gets its own "SOLAR PANEL JAMMED" label.
-// This EOS SAT-1 model is the one drawn by default. Settings > Satellite model can draw the
-// course's 6U CubeSat instead (CubeSatModel, ICD smo-vr/1 issue 2).
+// This EOS SAT-1 model is drawn by default; Settings > Satellite model switches to the course's
+// 6U CubeSat (CubeSatModel, ICD smo-vr/1 issue 2), which gets the same dish.
 // The wings never turn with the solar-array drive: ICD section 6b marks sada_angle_deg DO NOT USE.
 using Eosat1.Core;
 using UnityEngine;
@@ -38,11 +40,22 @@ namespace Eosat1
         [Tooltip("Which way the cells face, in body axes, once the wings are out. EOS SAT-1 model: -X.")]
         public Vector3 deployedCellNormalBody = new Vector3(-1f, 0f, 0f);
 
+        [Header("Dish antenna (in place of the course's UHF tape springs)")]
+        [Tooltip("Draw the folding dish instead of the two UHF tape springs (applies when Play starts).")]
+        public bool dishAntenna = true;
+        [Tooltip("Where the dish's gimbal stands, body axes, metres: on the top face (-Z), at the solar-panel end (-X).")]
+        public Vector3 dishMountBody = new Vector3(-0.34f, 0f, -0.4105f);
+        [Tooltip("Reflector diameter, metres.")]
+        public float dishDiameter = 0.5f;
+        [Tooltip("From the top face to the middle of the reflector, metres.")]
+        public float dishPedestal = 0.11f;
+
         [Header("Feel")]
         [Tooltip("Seconds for the model to catch up when the data jumps.")]
         public float catchUpTime = 0.25f;
 
         float shownMy, shownPy, shownAntenna, shownJam;
+        DishAntenna dish;
         CubeSatModel cubeSat;
         GameObject wingJamLabelMy, wingJamLabelPy;
         int lastDiscontinuity = int.MinValue;
@@ -52,6 +65,9 @@ namespace Eosat1
         /// <summary>The 6U CubeSat drawn in place of the EOS SAT-1 parts, or null.</summary>
         public CubeSatModel CubeSat { get { return cubeSat != null && cubeSat.Built ? cubeSat : null; } }
 
+        /// <summary>The folding dish drawn on EOS SAT-1 in place of the UHF tape springs, or null.</summary>
+        public DishAntenna Dish { get { return dish; } }
+
         void Awake()
         {
             if (Application.isPlaying && MenuSettings.UseCubeSat)
@@ -60,9 +76,36 @@ namespace Eosat1
                 if (cubeSat == null) cubeSat = gameObject.AddComponent<CubeSatModel>();
                 cubeSat.Build(this);   // also points deployedCellNormalBody at zenith (-Z)
             }
+            else if (Application.isPlaying && dishAntenna)
+            {
+                BuildDish();
+            }
             // the sandbox's "point the wings at the Sun" mode uses the real model's cell direction
             var n = new Vec3d(deployedCellNormalBody.x, deployedCellNormalBody.y, deployedCellNormalBody.z);
             if (n.SqrLength > 0.25) Attitudes.SunFacingAxisBody = n.Normalized;
+        }
+
+        /// <summary>
+        /// Put the folding dish on the top face at the solar-panel end and hide the course's UHF
+        /// antenna (its board, the two tape elements and their hinges). The red jam halo moves onto
+        /// the dish and the "ANTENNA JAMMED" label above it.
+        /// </summary>
+        void BuildDish()
+        {
+            var old = new System.Collections.Generic.List<GameObject>();
+            Transform group = transform.Find("UHF antenna (course)");
+            if (group != null) old.Add(group.gameObject);
+            if (antennaElements != null)
+                foreach (DeployableJoint j in antennaElements)
+                    if (j != null) old.Add(j.gameObject);
+            if (antennaJamElement != null) old.Add(antennaJamElement.gameObject);
+
+            var mount = new Vec3d(dishMountBody.x, dishMountBody.y, dishMountBody.z);
+            dish = DishAntenna.Create(transform, "Dish antenna", SimToUnity.Vec(mount), SimToUnity.Vec(new Vec3d(0, 0, -1)),
+                                      SimToUnity.Vec(Vec3d.UnitY), dishDiameter, dishPedestal, 0.14f, DishAntenna.FromModel(transform));
+            if (jamHalo != null) dish.SetJamGlow(jamHalo);   // out of the old antenna's group, onto the wing that sticks
+            foreach (GameObject g in old) g.SetActive(false);
+            if (jamLabel != null) jamLabel.transform.localPosition = SimToUnity.Vec(mount + new Vec3d(0, 0, -0.46));
         }
 
         /// <summary>
@@ -100,7 +143,7 @@ namespace Eosat1
 
             if (CubeSat != null)
             {
-                cubeSat.Apply(s, k);
+                cubeSat.Apply(s, k, dt);
                 if (jamLabel != null && jamLabel.activeSelf) jamLabel.SetActive(false);
                 if (jamHalo != null && jamHalo.enabled) jamHalo.enabled = false;
                 return;
@@ -122,11 +165,19 @@ namespace Eosat1
             Drive(wingPlusY, shownPy, jamPy && shownPy > 0.03f ? -wingShake : 0f);
             ShowWingJamLabel(ref wingJamLabelMy, cellsMinusY, jamMy);
             ShowWingJamLabel(ref wingJamLabelPy, cellsPlusY, jamPy);
-            Drive(antennaElements, shownAntenna, 0f);
-            if (antennaJamElement != null)
+            if (dish != null)
             {
-                float shake = jammed ? Mathf.Sin(Time.time * 37f) * 2.5f + Mathf.Sin(Time.time * 11f) * 1.5f : 0f;
-                antennaJamElement.Apply(shownJam, shake);
+                // the dish keeps its own pace (it takes a few seconds to unfold), so it gets the targets
+                dish.Drive(antennaTarget, jammed ? jammedFraction : antennaTarget, jammed, snap, dt);
+            }
+            else
+            {
+                Drive(antennaElements, shownAntenna, 0f);
+                if (antennaJamElement != null)
+                {
+                    float shake = jammed ? Mathf.Sin(Time.time * 37f) * 2.5f + Mathf.Sin(Time.time * 11f) * 1.5f : 0f;
+                    antennaJamElement.Apply(shownJam, shake);
+                }
             }
 
             if (jamLabel != null && jamLabel.activeSelf != jammed) jamLabel.SetActive(jammed);

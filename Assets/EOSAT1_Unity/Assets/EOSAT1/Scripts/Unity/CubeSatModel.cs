@@ -3,8 +3,9 @@
 //   hello.spacecraft.bus_size_m      [0.100, 0.226, 0.366]  (X along-track, Y wing axis, Z nadir)
 //   hello.spacecraft.solar_wings     on the +Y and -Y faces, 0.418 x 0.342 m deployed,
 //                                    each wing = 2 folding 209 x 342 mm panels
-//   hello.spacecraft.antenna         4 tape-spring UHF elements ~0.5 m on the -Z (zenith)
-//                                    deck corners, flush when STOWED
+//   hello.spacecraft.antenna         4 tape-spring UHF elements on the -Z (zenith) deck; drawn here,
+//                                    as the client asked, as the folding dish (DishAntenna) on the
+//                                    zenith deck, the end with the solar panels, 0.28 m across
 //   section 6b                       the wings are FIXED FLAPS: stowed, folded down the +/-Y face;
 //                                    they hinge at the top (-Z) edge, hinge angle = 90 deg x fraction,
 //                                    deployed = level with the top deck, cells facing zenith (-Z).
@@ -13,8 +14,8 @@
 //
 // The real thing is small (37 cm tall), so it is drawn bigger (displayScale, 2.5x by default:
 // about the size of the EOS SAT-1 model it replaces, so the camera line and the body axes still fit).
-// Only drawn when Settings > Satellite model is set to 6U CUBESAT (EOS SAT-1 is the default).
-// The EOS SAT-1 parts then stay in the scene, hidden.
+// EOS SAT-1 is drawn by default; Settings > Satellite model switches to this CubeSat. While the
+// CubeSat is drawn, the EOS SAT-1 parts stay in the scene, hidden.
 using Eosat1.Core;
 using UnityEngine;
 
@@ -26,7 +27,9 @@ namespace Eosat1
         public static readonly Vector3 BusSizeBody = new Vector3(0.100f, 0.226f, 0.366f);
         public const float PanelOut = 0.209f;        // each of the 2 panels, out from the hinge
         public const float PanelAlongHinge = 0.342f; // along the hinge (body X)
-        public const float AntennaLength = 0.5f;
+        // the dish on the zenith deck: reflector diameter, deck to the reflector's middle, the gimbal's foot
+        // (the foot sits between the star camera and the GPS patch)
+        public const float DishDiameter = 0.28f, DishPedestal = 0.045f, DishFoot = 0.06f;
 
         [Tooltip("How much bigger than real life it is drawn. 1 = true size (0.37 m tall).")]
         public float displayScale = 2.5f;
@@ -39,7 +42,7 @@ namespace Eosat1
         readonly Transform[] innerHinge = new Transform[2];   // [0] = wing -Y, [1] = wing +Y
         readonly Transform[] outerHinge = new Transform[2];
         readonly Transform[] cells = new Transform[2];
-        readonly Transform[] antenna = new Transform[4];
+        DishAntenna dish;
         Renderer jamGlow;
         GameObject jamLabel, sensorLabel, contactLabel, frozenLabel;
         readonly GameObject[] wingJamLabel = new GameObject[2];
@@ -54,7 +57,7 @@ namespace Eosat1
         readonly float[] shownGlow = { 1f, 1f };
         MaterialPropertyBlock cellBlock;
         GameObject[] hidden;
-        float shownMy, shownPy, shownAntenna, shownJam;
+        float shownMy, shownPy;
         int lastDiscontinuity = int.MinValue;
         MaterialPropertyBlock mpb;
         static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -75,8 +78,7 @@ namespace Eosat1
 
             // the materials of the EOS SAT-1 model, so the CubeSat is lit and textured the same way
             Material gold = Find("mli_gold"), cellsMat = Find("panel_a"), back = Find("panel_back"),
-                     white = Find("white"), dark = Find("dark"), optics = Find("optics"), tape = Find("tape"),
-                     rim = Find("hood_rim");
+                     white = Find("white"), dark = Find("dark"), optics = Find("optics"), rim = Find("hood_rim");
 
             // hide the EOS SAT-1 parts, keeping the overlays (axes, camera line, labels)
             var keep = new System.Collections.Generic.List<GameObject>();
@@ -137,34 +139,22 @@ namespace Eosat1
                 Panel("Outer panel", h2, side, cellsMat, back, w);
             }
 
-            // UHF antenna: 4 tape springs, one from each zenith-deck corner, out along the diagonals
-            for (int i = 0; i < 4; i++)
-            {
-                float sx = (i & 1) == 0 ? -1f : 1f, sy = (i & 2) == 0 ? -1f : 1f;
-                var a = new GameObject("UHF element " + (i + 1)).transform;
-                a.SetParent(root, false);
-                a.localPosition = U(sx * (hx - 0.004f), sy * (hy - 0.004f), -hz - 0.006f);
-                // point it outward, in the deck plane, along the corner's diagonal
-                Vector3 outDir = U(sx * 0.6f, sy * 1f, 0).normalized;
-                a.localRotation = Quaternion.LookRotation(outDir, Vector3.down);
-                // 1 m long in this frame (scaled for display); the element's z scale then sets its real length
-                Box("Tape", a, new Vector3(0f, 0f, 0.5f * displayScale), new Vector3(0.012f, 0.0012f, 1f) * displayScale, tape ?? white);
-                antenna[i] = a;
-            }
+            // antenna: the folding dish on the zenith deck, its strip (and hinges) along the deck's long side (body Y)
+            dish = DishAntenna.Create(root, "Dish antenna", U(0, 0, -hz - 0.004f), Vector3.down, Vector3.forward,
+                                      DishDiameter * displayScale, DishPedestal * displayScale, DishFoot * displayScale,
+                                      DishAntenna.FromModel(view.transform));
 
-            // jam warning: a pulsing red glow round the jammed element, and labels
+            // jam warning: a pulsing red glow on the dish's stuck wing, and labels
             GameObject glow = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             glow.name = "Jam Glow";
             Object.Destroy(glow.GetComponent<Collider>());
-            glow.transform.SetParent(root, false);
-            glow.transform.localPosition = antenna[0].localPosition + antenna[0].localRotation * new Vector3(0f, 0f, 0.1f * displayScale);
-            glow.transform.localScale = Vector3.one * 0.12f * displayScale;
             jamGlow = glow.GetComponent<Renderer>();
             jamGlow.sharedMaterial = view.jamHalo != null ? view.jamHalo.sharedMaterial : Fallback(new Color(1f, 0.12f, 0.08f));
             jamGlow.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             jamGlow.enabled = false;
+            dish.SetJamGlow(jamGlow);
 
-            float above = -hz - 0.2f;   // labels float above the zenith deck
+            float above = -hz - 0.27f;   // labels float above the dish on the zenith deck
             jamLabel = Label("Antenna Jam Label", U(0, 0, above), "ANTENNA JAMMED", new Color(1f, 0.35f, 0.3f));
             sensorLabel = Label("Antenna Sensor Label", U(0, 0, above - 0.06f), "", new Color(1f, 0.8f, 0.3f));
             sensorText = sensorLabel != null ? sensorLabel.GetComponent<TextMesh>() : null;
@@ -201,7 +191,7 @@ namespace Eosat1
             view.cellsPlusY = cells[1];
             view.deployedCellNormalBody = new Vector3(0f, 0f, -1f);
             Built = true;
-            Pose(0f, 0f, 0f, 0f);
+            Pose(0f, 0f);
         }
 
         Material Find(string key)
@@ -308,13 +298,16 @@ namespace Eosat1
 
         // ------------------------------------------------------------------ every frame
 
-        public void Apply(DisplayState s, float k)
+        /// <summary>k: how far to catch up with the data this frame (1 = jump); dt: real seconds since the last frame.</summary>
+        public void Apply(DisplayState s, float k, float dt)
         {
             if (!Built || s == null || !s.Valid) return;
+            bool snap = false;
             if (s.Discontinuity != lastDiscontinuity)
             {
                 lastDiscontinuity = s.Discontinuity;
                 k = 1f;
+                snap = true;
             }
             shownMy = Mathf.Lerp(shownMy, (float)s.WingMinusY.EffectiveFraction, k);
             shownPy = Mathf.Lerp(shownPy, (float)s.WingPlusY.EffectiveFraction, k);
@@ -324,10 +317,10 @@ namespace Eosat1
             float target = (float)s.Antenna.EffectiveFraction;
             if (s.HasAntennaTruth && !jammed) target = s.AntennaDeployedTruth ? 1f : (s.Antenna.State == DeployState.Deploying ? target : 0f);
             if (jammed) target = 1f;
-            shownAntenna = Mathf.Lerp(shownAntenna, target, k);
-            shownJam = Mathf.Lerp(shownJam, jammed ? jammedFraction : target, k);
+            // the dish keeps its own pace (a few seconds to unfold); a jam sticks its -X wing part-way
+            if (dish != null) dish.Drive(target, jammed ? jammedFraction : target, jammed, snap, dt);
 
-            Pose(shownMy, shownPy, shownAntenna, shownJam);
+            Pose(shownMy, shownPy);
 
             bool jamMy = s.WingMinusY.Present && s.WingMinusY.State == DeployState.Jammed;
             bool jamPy = s.WingPlusY.Present && s.WingPlusY.State == DeployState.Jammed;
@@ -340,11 +333,6 @@ namespace Eosat1
             Show(wingJamLabel[0], jamMy);
             Show(wingJamLabel[1], jamPy);
 
-            if (jammed)
-            {
-                float shake = Mathf.Sin(Time.time * 37f) * 2.5f + Mathf.Sin(Time.time * 11f) * 1.5f;
-                antenna[0].localRotation *= Quaternion.AngleAxis(shake, Vector3.up);
-            }
             Show(jamLabel, jammed);
             if (jamGlow != null)
             {
@@ -420,8 +408,8 @@ namespace Eosat1
             if (g != null && g.activeSelf != on) g.SetActive(on);
         }
 
-        /// <summary>Set the hinges and the antenna for given fractions (0 stowed .. 1 out).</summary>
-        void Pose(float my, float py, float ant, float jam)
+        /// <summary>Set the wing hinges for given fractions (0 stowed .. 1 out). The dish moves itself (DishAntenna.Drive).</summary>
+        void Pose(float my, float py)
         {
             for (int w = 0; w < 2; w++)
             {
@@ -431,13 +419,6 @@ namespace Eosat1
                 innerHinge[w].localRotation = Quaternion.AngleAxis(side * 90f * f, Vector3.right);
                 // the outer panel unfolds from lying back on the inner one to straight on from it
                 outerHinge[w].localRotation = Quaternion.AngleAxis(side * 180f * (1f - f), Vector3.right);
-            }
-            for (int i = 0; i < 4; i++)
-            {
-                float f = Mathf.Clamp01(i == 0 ? jam : ant);
-                // a tape spring unrolls: flush stub when stowed, the full ~0.5 m when out
-                float len = Mathf.Lerp(0.03f, AntennaLength, f);
-                antenna[i].localScale = new Vector3(1f, 1f, len);
             }
         }
     }
