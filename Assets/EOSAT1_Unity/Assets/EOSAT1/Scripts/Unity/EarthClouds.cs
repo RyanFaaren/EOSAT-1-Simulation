@@ -24,10 +24,11 @@ namespace Eosat1
         public float heightKm = 12f;
         [Tooltip("0 = clear sky, 1 = overcast. The real Earth is about two-thirds cloudy.")]
         [Range(0f, 1f)] public float coverage = 0.62f;
-        [Tooltip("How fast the clouds drift round the Earth, in simulation time (real winds: about 15 m/s).")]
-        public float windMetresPerSecond = 15f;
-        [Tooltip("How fast their shapes change, in simulation time (hours for a pattern to change).")]
-        public float hoursToChange = 12f;
+        [Tooltip("How fast the clouds drift round the Earth per second of SIMULATION time. Real winds are about 15 m/s, " +
+                 "which can't be seen from orbit, so this is sped up about 100 times to make the drift visible. Paused = still.")]
+        public float windMetresPerSecond = 1500f;
+        [Tooltip("Simulation minutes for the cloud shapes to change (sped up too: real weather takes hours).")]
+        public float minutesToChange = 8f;
 
         const string PrefKey = "eosat1.view.clouds";
         Transform shell;
@@ -93,7 +94,7 @@ namespace Eosat1
                     double t = s.SimTime;
                     double angle = t * windMetresPerSecond / 6371000.0;
                     angle -= System.Math.Floor(angle / (2.0 * System.Math.PI)) * 2.0 * System.Math.PI;
-                    double evolve = t / (System.Math.Max(0.1, hoursToChange) * 3600.0);
+                    double evolve = t / (System.Math.Max(0.1, minutesToChange) * 60.0);
                     evolve -= System.Math.Floor(evolve / 4096.0) * 4096.0;
                     material.SetFloat("_DriftAngle", (float)angle);
                     material.SetFloat("_Evolve", (float)evolve);
