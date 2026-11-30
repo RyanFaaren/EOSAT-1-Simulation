@@ -9,7 +9,10 @@
 //   * A badge above the satellite when the mode needs attention: SAFE MODE (amber), EMERGENCY
 //     (red, pulsing), SCIENCE (green, imaging), and the AOCS mode while it isn't steering yet
 //     (SAFE_BOOT, DETUMBLE, COARSE_SUN...). The badge always shows; an instructor's injected
-//     failure that drops the satellite into SAFE is visible in the headset at once.
+//     failure that drops the satellite into SAFE is visible in the headset at once. Power faults
+//     from channel 2 join it: a solar array string switched off, load shedding (stage of 3).
+//   * The colour change: while in SAFE (amber), EMERGENCY (red, beating) or with a power fault
+//     (orange), a glow surrounds the satellite and the pointing arrow takes the same colour.
 // Adds itself to the simulation at runtime.
 using System;
 using Eosat1.Core;
@@ -30,7 +33,10 @@ namespace Eosat1
         const string PrefKey = "eosat1.view.pointingArrow";
         static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
 
-        Transform arrow, badge;
+        Transform arrow, badge, halo;
+        Material haloMaterial;
+        Mesh haloMesh;
+        Color arrowShown;
         TextMesh arrowText, badgeText;
         Material arrowMaterial;
         Mesh arrowMesh;
@@ -67,6 +73,9 @@ namespace Eosat1
             if (badge != null) Destroy(badge.gameObject);
             if (arrowMaterial != null) Destroy(arrowMaterial);
             if (arrowMesh != null) Destroy(arrowMesh);
+            if (halo != null) Destroy(halo.gameObject);
+            if (haloMaterial != null) Destroy(haloMaterial);
+            if (haloMesh != null) Destroy(haloMesh);
         }
 
         public void Toggle()
@@ -159,7 +168,45 @@ namespace Eosat1
             else if (mode == "SCIENCE") { badgeLine = "SCIENCE: IMAGING"; badgeColour = new Color(0.5f, 1f, 0.6f); }
             if (aocs == "SAFE_BOOT" || aocs == "DETUMBLE" || aocs == "COARSE_SUN" || aocs == "OFF" || aocs == "DESAT")
                 badgeLine += (badgeLine.Length > 0 ? "\n" : "") + "AOCS " + aocs.Replace('_', ' ');
+            // power faults the instructor can inject (channel 2): a string switched off or failed, load shedding
+            PowerInfo pw = valid ? s.Power : null;
+            bool powerFault = false;
+            if (pw != null && pw.HasStrings && (!pw.StringAEnabled || !pw.StringBEnabled))
+            {
+                string which = !pw.StringAEnabled && !pw.StringBEnabled ? "STRINGS A + B" : !pw.StringAEnabled ? "STRING A" : "STRING B";
+                badgeLine += (badgeLine.Length > 0 ? "\n" : "") + "SOLAR " + which + " OFF";
+                powerFault = true;
+            }
+            if (pw != null && pw.LoadShedStage > 0)
+            {
+                badgeLine += (badgeLine.Length > 0 ? "\n" : "") + "LOAD SHEDDING " + pw.LoadShedStage.ToString(Inv) + " / 3";
+                powerFault = true;
+            }
+            if (powerFault && mode != "EMERGENCY") { badgeColour = new Color(1f, 0.5f, 0.25f); pulse = true; }
             if (badgeLine.Length > 0 && badgeColour == Color.white) badgeColour = new Color(1f, 0.78f, 0.3f);
+
+            // the colour change: a glow around the satellite while something needs attention,
+            // and the pointing arrow takes the same colour
+            bool alarm = mode == "SAFE" || mode == "EMERGENCY" || powerFault;
+            Color haloColour = mode == "EMERGENCY" ? new Color(1f, 0.15f, 0.1f) : powerFault ? new Color(1f, 0.45f, 0.15f) : new Color(1f, 0.7f, 0.2f);
+            if (halo != null)
+            {
+                if (halo.gameObject.activeSelf != alarm) halo.gameObject.SetActive(alarm);
+                if (alarm)
+                {
+                    halo.localPosition = sat;
+                    float beat = mode == "EMERGENCY" ? 0.45f + 0.55f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 3.2f))
+                                                     : 0.55f + 0.25f * Mathf.Sin(Time.unscaledTime * 1.6f);
+                    haloMaterial.SetColor("_Color", haloColour * (0.55f * beat));
+                }
+            }
+            Color wantArrow = alarm ? haloColour : arrowColour;
+            if (arrowMaterial != null && wantArrow != arrowShown)
+            {
+                arrowShown = wantArrow;
+                if (arrowMaterial.HasProperty("_Color")) arrowMaterial.SetColor("_Color", wantArrow);
+                if (arrowText != null) arrowText.color = Color.Lerp(wantArrow, Color.white, 0.35f);
+            }
             bool showBadge = badgeLine.Length > 0;
             if (badge.gameObject.activeSelf != showBadge) badge.gameObject.SetActive(showBadge);
             if (showBadge)
@@ -175,6 +222,7 @@ namespace Eosat1
         {
             if (arrow != null) Destroy(arrow.gameObject);
             if (badge != null) Destroy(badge.gameObject);
+            if (halo != null) Destroy(halo.gameObject);
             builtFor = parent;
             Shader sh = Shader.Find("EOSAT1/UnlitColor");
             if (sh == null) return;
@@ -196,6 +244,28 @@ namespace Eosat1
             mr.receiveShadows = false;
             arrowText = Text("Label", arrow, Color.Lerp(arrowColour, Color.white, 0.35f), 0.011f);
             SetLayer(arrow.gameObject);
+
+            // the attention glow: a soft shell around the satellite (2.5x life size: ~1 m across with panels in)
+            Shader glow = Shader.Find("EOSAT1/GlowAdditive");
+            if (glow != null)
+            {
+                if (haloMaterial == null)
+                {
+                    haloMaterial = new Material(glow) { name = "EOSAT1 Mode Glow" };
+                    if (haloMaterial.HasProperty("_Power")) haloMaterial.SetFloat("_Power", 2.5f);
+                }
+                if (haloMesh == null) haloMesh = ProceduralMeshes.UvSphere(48, 24, "EOSAT1 Mode Glow");
+                halo = new GameObject("Mode Glow").transform;
+                halo.SetParent(parent, false);
+                halo.localScale = Vector3.one * 1.25f;
+                halo.gameObject.AddComponent<MeshFilter>().sharedMesh = haloMesh;
+                var hr = halo.gameObject.AddComponent<MeshRenderer>();
+                hr.sharedMaterial = haloMaterial;
+                hr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                hr.receiveShadows = false;
+                SetLayer(halo.gameObject);
+                halo.gameObject.SetActive(false);
+            }
 
             badge = new GameObject("Mode Badge").transform;
             badge.SetParent(parent, false);
