@@ -427,7 +427,8 @@ EOSAT1/
   Scripts/Unity/Menu/  MissionControlMenu (the menu and its screens), MissionControlRoom (the room),
                     MenuKit (quads, text, buttons), MenuSettings (remembered choices)
   Scripts/Unity/    EosatApp (conductor), SpaceScene (Earth/Sun/Moon/stars placement),
-                    SatelliteView + DeployableJoint, InfoPanel, DesktopControls,
+                    SatelliteView + DeployableJoint, DishAntenna (the folding dish),
+                    CubeSatModel (the course's 6U CubeSat option), InfoPanel, DesktopControls,
                     DesktopHud (control bar, tooltips, help card),
                     VrRig, VrHands (space gloves), VrMenu (headset menu and messages), VrJetpack,
                     VrWristPad (the info pad on the left wrist), VrWristCamera (the satellite
@@ -438,7 +439,8 @@ EOSAT1/
                     InputShim, SimToUnity, ProceduralMeshes, FaceCamera
   Editor/           EosatSceneBuilder (the EOSAT-1 menu; builds the spacecraft from the parts list)
                     EosatMenuTools (menu scene helpers; Play starts at the main menu)
-  Resources/        EosatScreen.shader (the satellite camera screen in the headset), EosatSuit.shader (gloves)
+  Resources/        EosatScreen.shader (the satellite camera screen in the headset), EosatSuit.shader (gloves),
+                    EosatDishReflector.png (the dish's face)
   Shaders/          Planet, Atmosphere, SunGlow, Stars, UnlitColor, GlowAdditive, GridFloor, HudText
                     Room, UiPanel, MapScreen, ConsoleScreen (main menu)
   Textures/         earth_day, earth_night, moon; panel_a/panel_b (+ _mask), mli_gold (+ _normal, _mask)
@@ -446,7 +448,9 @@ EOSAT1/
                     bright_stars.txt
 Tools/
   eosat1_model.py               the EOS SAT-1 parts list (writes Data/eosat1_model.json)
-  preview_model.py              renders the parts list without Unity
+  preview_model.py              renders the parts list without Unity, with the dish
+  dish_model.py                 the folding dish, the same shape as DishAntenna.cs
+  make_dish_texture.py          the dish's face picture (Resources/EosatDishReflector.png)
   make_spacecraft_textures.py   solar panel and gold-foil textures (--only panels / --only foil)
   eosat_physics.py              reference physics (same formulas as the C#)
   make_one_orbit.py             regenerates the one-orbit recording and runs physics checks
