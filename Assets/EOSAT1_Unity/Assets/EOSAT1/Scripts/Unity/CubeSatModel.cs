@@ -185,7 +185,9 @@ namespace Eosat1
             }
             batteryLabel = Label("Battery Label", U(-0.22f, 0, 0), "", new Color(0.6f, 1f, 0.7f));
             batteryText = batteryLabel != null ? batteryLabel.GetComponent<TextMesh>() : null;
-            BuildFacePower(hx, hy, hz);
+            // an extra view: whatever happens in it must never stop the model (and its panels) working
+            try { BuildFacePower(hx, hy, hz); }
+            catch (System.Exception e) { Debug.LogWarning("EOSAT-1: power-per-face view not built: " + e.Message); }
 
             // tell the rest of the app about the new cells: zenith when deployed (body -Z)
             view.cellsMinusY = cells[0];
@@ -405,7 +407,12 @@ namespace Eosat1
                                   : p.BatterySocPct < 35 ? new Color(1f, 0.82f, 0.4f) : new Color(0.6f, 1f, 0.7f);
             }
             Show(batteryLabel, battery);
-            ShowFacePower(p);
+            try { ShowFacePower(p); }
+            catch (System.Exception e)
+            {
+                if (!faceErrorLogged) Debug.LogWarning("EOSAT-1: power-per-face view: " + e.Message);
+                faceErrorLogged = true;
+            }
         }
 
         // ------------------------------------------------------------------ power per face (Shift + P)
@@ -437,6 +444,7 @@ namespace Eosat1
         readonly float[] faceShown = new float[6];
         Material faceMaterial;
         float peakFaceW = 1f;
+        bool faceErrorLogged;
 
         void BuildFacePower(float hx, float hy, float hz)
         {
