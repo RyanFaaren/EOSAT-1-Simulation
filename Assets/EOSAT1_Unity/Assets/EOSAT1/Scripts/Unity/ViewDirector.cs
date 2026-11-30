@@ -101,6 +101,8 @@ namespace Eosat1
         public RenderTexture CameraPicture { get { return target; } }
         /// <summary>True while the satellite camera is drawing (on, not in the whole-Earth view, with data).</summary>
         public bool CameraLive { get { return satCamera != null && satCamera.enabled && target != null; } }
+        /// <summary>The satellite camera itself (EarthImagery shows its tiles only to this camera).</summary>
+        public Camera SatCamera { get { return satCamera; } }
         /// <summary>For the headset's wrist camera: how wide the view is and how much ground that covers.</summary>
         public string HeadsetHeader { get { return headsetHeader; } }
         /// <summary>For the headset's wrist camera: off nadir, the real view, eclipse (rich text).</summary>
@@ -571,7 +573,7 @@ namespace Eosat1
 
             bool keys = !HudStyle.ModalActive;   // the help card is open: keys wait
             if (keys && InputShim.Down(KeyCode.Z)) ToggleOverview();
-            if (keys && InputShim.Down(KeyCode.C)) CycleSatCamera();
+            if (keys && InputShim.Down(KeyCode.C) && !InputShim.Held(KeyCode.LeftShift) && !InputShim.Held(KeyCode.RightShift)) CycleSatCamera();   // Shift + C: real imagery (EarthImagery)
             if (keys && InputShim.Down(KeyCode.O)) TogglePath();
             if (keys && InputShim.Down(KeyCode.P)) TogglePanelAxes();
             if (keys && display != SatCameraDisplay.Off)
@@ -682,21 +684,26 @@ namespace Eosat1
             if (atTrue) text += "   (the real field of view)";
             text += "   " + offNadir.ToString("0.0", Inv) + " deg off nadir";
             if (space.Illumination < 0.5) text += "   <color=" + HudStyle.WarnHex + ">ECLIPSE</color>";
+            string credit = EarthImagery.CreditShowing;
+            if (credit.Length > 0) text += "   " + credit;
             cameraLabel = text;
             cameraLabelShort = "<b><color=" + HudStyle.AccentHex + ">DRAGONEYE</color></b>   " + fieldOfViewDeg.ToString("0.0", Inv) + " deg"
-                               + (offNadir < 60.0 ? "   " + across.ToString("0", Inv) + " km across" : "");
+                               + (offNadir < 60.0 ? "   " + across.ToString("0", Inv) + " km across" : "")
+                               + (credit.Length > 0 ? "   <color=" + HudStyle.DimHex + ">imagery \u00a9 Esri</color>" : "");
             if (vrCaption != null)
             {
                 string c = fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0 wide"
                          + (offNadir < 60.0 ? "   \u00b7   " + across.ToString("0", Inv) + " km across" : "")
                          + "   \u00b7   " + offNadir.ToString("0.0", Inv) + "\u00b0 off nadir"
-                         + (space.Illumination < 0.5 ? "   <color=" + HudStyle.WarnHex + ">ECLIPSE</color>" : "");
+                         + (space.Illumination < 0.5 ? "   <color=" + HudStyle.WarnHex + ">ECLIPSE</color>" : "")
+                         + (credit.Length > 0 ? "   \u00b7   imagery \u00a9 Esri" : "");
                 if (vrCaption.text != c) vrCaption.text = c;
             }
             headsetHeader = fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0 wide"
                             + (offNadir < 60.0 ? "  \u00b7  " + across.ToString("0", Inv) + " km across" : "");
             headsetFooter = offNadir.ToString("0.0", Inv) + "\u00b0 off nadir" + (atTrue ? "  \u00b7  the real view" : "")
-                            + (space.Illumination < 0.5 ? "  \u00b7  <color=" + HudStyle.WarnHex + ">ECLIPSE</color>" : "");
+                            + (space.Illumination < 0.5 ? "  \u00b7  <color=" + HudStyle.WarnHex + ">ECLIPSE</color>" : "")
+                            + (credit.Length > 0 ? "  \u00b7  imagery \u00a9 Esri" : "");
         }
 
         // ------------------------------------------------------------------ on screen (desktop)
@@ -772,7 +779,7 @@ namespace Eosat1
 
                 string text = full ? cameraLabel : cameraLabelShort;
                 if (full) text += (trueFraction < 0.7f ? "     box = the real 44 km wide view" : "")
-                                  + "     <color=" + HudStyle.DimHex + ">wheel or [ ] zoom     C close</color>";
+                                  + "     <color=" + HudStyle.DimHex + ">wheel or [ ] zoom     Shift + C real imagery     C close</color>";
                 var lc = new GUIContent(text);
                 Vector2 ls = HudStyle.Small.CalcSize(lc);
                 float lp = Mathf.Round(u * 0.6f);

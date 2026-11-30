@@ -515,7 +515,7 @@ namespace Eosat1
                     "V", "next camera angle",
                     "F", "back to the first angle",
                     "Z", "see the whole Earth",
-                    "C", "the satellite's own camera",
+                    "C", "the satellite's own camera (Shift+C real imagery)",
                     "E", "Google Earth: the real view (Shift+E web)" },
             new[] { "TIME", "0",
                     "Space", "pause / play",
