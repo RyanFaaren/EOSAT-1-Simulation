@@ -184,7 +184,7 @@ namespace Eosat1
             if (InputShim.Down(KeyCode.T)) app.Command(SandboxCommand.AttitudeTumble);
 
             // overlays and settings
-            if (InputShim.Down(KeyCode.G)) app.ToggleAxes();
+            if (!shift && InputShim.Down(KeyCode.G)) app.ToggleAxes();   // Shift + G: PointingView
             if (InputShim.Down(KeyCode.B)) app.ToggleBoresight();
             if (InputShim.Down(KeyCode.L)) app.ToggleViewFrame();
             if (InputShim.Down(KeyCode.M)) app.CycleFeed();

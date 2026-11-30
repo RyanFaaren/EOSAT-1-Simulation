@@ -24,7 +24,7 @@ namespace Eosat1
         [Tooltip("Beam width at the ground, as a fraction of the distance to it.")]
         public float endWidthFraction = 0.02f;
 
-        struct Station
+        public struct Station
         {
             public string Name;
             public double LatDeg, LonDeg, AltKm;
@@ -32,7 +32,7 @@ namespace Eosat1
         }
 
         // C2O sim/configs/eosat1/orbit.yaml, ground_stations
-        static readonly Station[] Stations =
+        public static readonly Station[] Stations =
         {
             new Station("Iqaluit", 63.747, -68.518, 0.034),
             new Station("Troll", -72.012, 2.535, 1.275),

@@ -240,7 +240,7 @@ namespace Eosat1
         }
 
         /// <summary>A shaft and a cone head along +Z, starting at the origin.</summary>
-        static Mesh ArrowMesh(float length, float shaftRadius, float headRadius, float headLength, int sides)
+        public static Mesh ArrowMesh(float length, float shaftRadius, float headRadius, float headLength, int sides)
         {
             var v = new System.Collections.Generic.List<Vector3>();
             var t = new System.Collections.Generic.List<int>();
