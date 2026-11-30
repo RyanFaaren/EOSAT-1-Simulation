@@ -522,6 +522,7 @@ namespace Eosat1
                     "F", "back to the first angle",
                     "Z", "see the whole Earth",
                     "C", "the satellite's own camera (Shift+C real imagery)",
+                    "I", "camera bands: colour / infrared / NDVI",
                     "E", "Google Earth: the real view (Shift+E web)",
                     "X", "clouds on / off" },
             new[] { "TIME", "0",

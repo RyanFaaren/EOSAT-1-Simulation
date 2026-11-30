@@ -402,7 +402,7 @@ namespace Eosat1
             ViewDirector v = rig.views;
             if (v == null || !v.SatCameraOn) return;
             v.ZoomSatCamera(notches);
-            bool real = v.fieldOfViewDeg <= ViewDirector.TrueFieldOfViewDeg * 1.01f;
+            bool real = ViewDirector.IsRealFieldOfView(v.fieldOfViewDeg);
             app.Say("Satellite camera: " + v.fieldOfViewDeg.ToString("0.0", Inv) + " degrees wide" + (real ? " (the real field of view)" : ""));
         }
 

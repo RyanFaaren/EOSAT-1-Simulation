@@ -29,15 +29,20 @@ using UnityEngine;
 namespace Eosat1
 {
     public enum SatCameraDisplay { Off = 0, Inset = 1, Full = 2 }
+    /// <summary>Which of the imager's bands the camera picture shows (I cycles).</summary>
+    public enum CameraBands { TrueColour = 0, Infrared = 1, Ndvi = 2 }
 
     [DefaultExecutionOrder(-40)]
     public sealed class ViewDirector : MonoBehaviour
     {
         /// <summary>Objects on this layer are not drawn by the satellite camera (overlays, floor, controllers).</summary>
         public const int HiddenFromSatCameraLayer = 30;
-        /// <summary>The two DragonEye imagers side by side: 2 x 22.2 km from 500 km (EOS Data Analytics, eoPortal).</summary>
-        public const float SwathKm = 44.4f;
-        public const float SwathAltitudeKm = 500f;
+        /// <summary>
+        /// The imager's full field of view across track, as the course simulator defines it
+        /// (C2O sim/configs/eosat1/subsystems/payload.yaml: 8192 px x 5.5 um behind 84.5 mm,
+        /// 29.856 deg, a 273 km swath at 513 km). Four bands: blue 443, green 560, red 665, NIR 865 nm.
+        /// </summary>
+        public const float InstrumentFovDeg = 29.856f;
 
         public EosatApp app;
         public SpaceScene space;
@@ -48,9 +53,13 @@ namespace Eosat1
         [Header("Satellite camera")]
         [Tooltip("Where the view camera sits, in body axes (mm): on the camera face between the two imagers, just clear of the hoods.")]
         public Vector3 cameraPositionBodyMm = new Vector3(-70f, -20f, 600f);
-        [Tooltip("Width of the view in degrees. The real instrument sees about 5 degrees (44 km from 500 km).")]
+        [Tooltip("Width of the view in degrees. The real instrument sees 29.9 degrees (a 273 km swath from 513 km).")]
         public float fieldOfViewDeg = 45f;
         public float maxFieldOfViewDeg = 100f;
+        [Tooltip("Narrowest zoom. Below the real 29.9 degrees it is a digital zoom (labelled so).")]
+        public float minFieldOfViewDeg = 3f;
+        [Tooltip("Which bands the picture shows (I cycles): true colour, false-colour infrared, NDVI.")]
+        public CameraBands bands = CameraBands.TrueColour;
         public SatCameraDisplay display = SatCameraDisplay.Off;
 
         [Header("Orbit path")]
@@ -67,11 +76,18 @@ namespace Eosat1
         public bool Overview { get { return space != null && space.overview; } }
         public static float TrueFieldOfViewDeg
         {
-            get { return 2f * Mathf.Atan(0.5f * SwathKm / SwathAltitudeKm) * Mathf.Rad2Deg; }
+            get { return InstrumentFovDeg; }
+        }
+        /// <summary>True when the view is the instrument's own width (within 1 %).</summary>
+        public static bool IsRealFieldOfView(float fov)
+        {
+            return Mathf.Abs(fov - InstrumentFovDeg) <= InstrumentFovDeg * 0.01f;
         }
 
         Camera satCamera;
         RenderTexture target;
+        RenderTexture banded;        // the picture through the band view (infrared / NDVI)
+        Material bandMaterial;
         OrbitPathView path;
         GameObject vrScreen;
         Material vrScreenMaterial;
@@ -95,13 +111,15 @@ namespace Eosat1
         string cameraLabel = "", cameraLabelShort = "", headsetHeader = "", headsetFooter = "";
         // the full-screen viewfinder's readouts
         string vfWide = "", vfAcross = "", vfNadir = "", vfCredit = "";
-        bool vfEclipse, vfAtTrue;
+        bool vfEclipse, vfAtTrue, vfDigital;
         float nextLabel;
 
         /// <summary>Set by VrWristCamera: the picture pops out of the right wrist instead of floating over the right controller.</summary>
         [System.NonSerialized] public bool wristCameraTakesOver;
         /// <summary>The satellite camera's picture (null until it has been on once).</summary>
-        public RenderTexture CameraPicture { get { return target; } }
+        public RenderTexture CameraPicture { get { return Shown; } }
+        /// <summary>What is shown: the camera's own picture, or it through the band view.</summary>
+        RenderTexture Shown { get { return bands != CameraBands.TrueColour && banded != null ? banded : target; } }
         /// <summary>True while the satellite camera is drawing (on, not in the whole-Earth view, with data).</summary>
         public bool CameraLive { get { return satCamera != null && satCamera.enabled && target != null; } }
         /// <summary>The satellite camera itself (EarthImagery shows its tiles only to this camera).</summary>
@@ -144,6 +162,12 @@ namespace Eosat1
 
         void OnDestroy()
         {
+            if (banded != null)
+            {
+                banded.Release();
+                Destroy(banded);
+            }
+            if (bandMaterial != null) Destroy(bandMaterial);
             if (satCamera != null) satCamera.targetTexture = null;
             if (target != null)
             {
@@ -558,9 +582,62 @@ namespace Eosat1
         public bool PanelAxesVisible { get { return panelAxesVisible; } }
         public bool SatCameraOn { get { return display != SatCameraDisplay.Off; } }
 
+        public void CycleBands()
+        {
+            bands = (CameraBands)(((int)bands + 1) % 3);
+            if (display == SatCameraDisplay.Off) display = SatCameraDisplay.Inset;   // show what changed
+            app.Say("Satellite camera: " + BandName(bands) + "  (I for the next view)");
+            nextLabel = 0f;
+        }
+
+        public static string BandName(CameraBands b)
+        {
+            switch (b)
+            {
+                case CameraBands.Infrared: return "false-colour infrared (NIR, red, green)";
+                case CameraBands.Ndvi: return "NDVI, plant health (NIR and red)";
+                default: return "true colour (red, green, blue)";
+            }
+        }
+
+        /// <summary>The band view, drawn from the camera's last picture (one frame behind, unnoticeable).</summary>
+        void LateUpdate()
+        {
+            if (bands == CameraBands.TrueColour || target == null || !CameraLive) return;
+            if (bandMaterial == null)
+            {
+                Shader sh = Shader.Find("EOSAT1/Bands");
+                if (sh == null) return;
+                bandMaterial = new Material(sh) { name = "EOSAT1 Camera Bands" };
+            }
+            if (banded == null || banded.width != target.width || banded.height != target.height || banded.useMipMap != target.useMipMap)
+            {
+                if (banded != null)
+                {
+                    banded.Release();
+                    Destroy(banded);
+                }
+                banded = new RenderTexture(target.width, target.height, 0) { name = "EOSAT1 Satellite Camera (bands)" };
+                if (target.useMipMap)
+                {
+                    banded.useMipMap = true;
+                    banded.autoGenerateMips = true;
+                    banded.filterMode = FilterMode.Trilinear;
+                    banded.anisoLevel = 4;
+                }
+                banded.Create();
+            }
+            bandMaterial.SetFloat("_Mode", (float)(int)bands);
+            Graphics.Blit(target, banded, bandMaterial);
+            if (vrScreenMaterial != null && vrScreenMaterial.mainTexture != banded) vrScreenMaterial.mainTexture = banded;
+        }
+
         public void ZoomSatCamera(float notches)
         {
-            fieldOfViewDeg = Mathf.Clamp(fieldOfViewDeg * Mathf.Pow(0.85f, notches), TrueFieldOfViewDeg, maxFieldOfViewDeg);
+            float before = fieldOfViewDeg;
+            fieldOfViewDeg = Mathf.Clamp(fieldOfViewDeg * Mathf.Pow(0.85f, notches), minFieldOfViewDeg, maxFieldOfViewDeg);
+            // stop once on the instrument's own width on the way past it
+            if ((before - TrueFieldOfViewDeg) * (fieldOfViewDeg - TrueFieldOfViewDeg) < 0f) fieldOfViewDeg = TrueFieldOfViewDeg;
         }
 
         void ApplyState()
@@ -584,6 +661,7 @@ namespace Eosat1
             if (keys && InputShim.Down(KeyCode.C) && !InputShim.Held(KeyCode.LeftShift) && !InputShim.Held(KeyCode.RightShift)) CycleSatCamera();   // Shift + C: real imagery (EarthImagery)
             if (keys && InputShim.Down(KeyCode.O)) TogglePath();
             if (keys && InputShim.Down(KeyCode.P)) TogglePanelAxes();
+            if (keys && InputShim.Down(KeyCode.I)) CycleBands();
             if (keys && display != SatCameraDisplay.Off)
             {
                 if (InputShim.Down(KeyCode.LeftBracket) && !InputShim.Ctrl) ZoomSatCamera(-1f);   // Ctrl + [ ] turn the drawn laptop
@@ -663,7 +741,8 @@ namespace Eosat1
                 target.Create();
             }
             if (satCamera.targetTexture != target) satCamera.targetTexture = target;
-            if (vrScreenMaterial != null && vrScreenMaterial.mainTexture != target) vrScreenMaterial.mainTexture = target;
+            RenderTexture shown = Shown;
+            if (vrScreenMaterial != null && vrScreenMaterial.mainTexture != shown) vrScreenMaterial.mainTexture = shown;
 
             // fieldOfViewDeg is the width of the view; Unity wants the height
             float aspect = (float)w / h;
@@ -692,10 +771,14 @@ namespace Eosat1
             Vec3d boresight = s.QBodyToEci.Rotate(Vec3d.UnitZ);
             double offNadir = Vec3d.Angle(boresight, -s.PosEciKm) * MathUtil.Rad2Deg;
             double across = 2.0 * alt * System.Math.Tan(0.5 * fieldOfViewDeg * MathUtil.Deg2Rad);
-            bool atTrue = fieldOfViewDeg <= TrueFieldOfViewDeg * 1.01f;
+            bool atTrue = IsRealFieldOfView(fieldOfViewDeg);
+            bool digital = fieldOfViewDeg < TrueFieldOfViewDeg * 0.99f;
+            string band = bands == CameraBands.Infrared ? "INFRARED" : (bands == CameraBands.Ndvi ? "NDVI" : "");
+            string bandTag = band.Length > 0 ? "<color=" + HudStyle.WarnHex + ">" + band + "</color>" : "";
             string text = "<b><color=" + HudStyle.AccentHex + ">" + HudStyle.Spaced("DRAGONEYE") + "</color></b>     " + fieldOfViewDeg.ToString("0.0", Inv) + " deg";
             if (offNadir < 60.0) text += "   about " + across.ToString("0", Inv) + " km across";
             if (atTrue) text += "   (the real field of view)";
+            if (digital) text += "   (digital zoom)";
             text += "   " + offNadir.ToString("0.0", Inv) + " deg off nadir";
             if (space.Illumination < 0.5) text += "   <color=" + HudStyle.WarnHex + ">ECLIPSE</color>";
             string credit = EarthImagery.CreditShowing;
@@ -704,24 +787,25 @@ namespace Eosat1
             vfNadir = offNadir.ToString("0.0", Inv) + "\u00b0";
             vfEclipse = space.Illumination < 0.5;
             vfAtTrue = atTrue;
+            vfDigital = digital;
             vfCredit = credit;
             if (credit.Length > 0) text += "   " + credit;
             cameraLabel = text;
-            cameraLabelShort = "<b><color=" + HudStyle.AccentHex + ">DRAGONEYE</color></b>   " + fieldOfViewDeg.ToString("0.0", Inv) + " deg"
+            cameraLabelShort = "<b><color=" + HudStyle.AccentHex + ">DRAGONEYE</color></b>   " + (bandTag.Length > 0 ? bandTag + "   " : "") + fieldOfViewDeg.ToString("0.0", Inv) + " deg"
                                + (offNadir < 60.0 ? "   " + across.ToString("0", Inv) + " km across" : "")
                                + (credit.Length > 0 ? "   <color=" + HudStyle.DimHex + ">imagery \u00a9 Esri</color>" : "");
             if (vrCaption != null)
             {
-                string c = fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0 wide"
+                string c = (bandTag.Length > 0 ? bandTag + "   \u00b7   " : "") + fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0 wide"
                          + (offNadir < 60.0 ? "   \u00b7   " + across.ToString("0", Inv) + " km across" : "")
                          + "   \u00b7   " + offNadir.ToString("0.0", Inv) + "\u00b0 off nadir"
                          + (space.Illumination < 0.5 ? "   <color=" + HudStyle.WarnHex + ">ECLIPSE</color>" : "")
                          + (credit.Length > 0 ? "   \u00b7   imagery \u00a9 Esri" : "");
                 if (vrCaption.text != c) vrCaption.text = c;
             }
-            headsetHeader = fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0 wide"
+            headsetHeader = (bandTag.Length > 0 ? bandTag + "  \u00b7  " : "") + fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0 wide"
                             + (offNadir < 60.0 ? "  \u00b7  " + across.ToString("0", Inv) + " km across" : "");
-            headsetFooter = offNadir.ToString("0.0", Inv) + "\u00b0 off nadir" + (atTrue ? "  \u00b7  the real view" : "")
+            headsetFooter = offNadir.ToString("0.0", Inv) + "\u00b0 off nadir" + (atTrue ? "  \u00b7  the real view" : (digital ? "  \u00b7  digital zoom" : ""))
                             + (space.Illumination < 0.5 ? "  \u00b7  <color=" + HudStyle.WarnHex + ">ECLIPSE</color>" : "")
                             + (credit.Length > 0 ? "  \u00b7  imagery \u00a9 Esri" : "");
         }
@@ -802,7 +886,10 @@ namespace Eosat1
             var title = new GUIContent("<b>" + HudStyle.Spaced("DRAGONEYE") + "</b>");
             Vector2 ts = HudStyle.Header.CalcSize(title);
             Shadowed(new Rect(x, y, ts.x + 4f, ts.y), title, HudStyle.Header);
-            var sub = new GUIContent(vfAtTrue ? "satellite camera  \u00b7  the real field of view" : "satellite camera");
+            string subText = "satellite camera  \u00b7  " + BandName(bands)
+                           + (vfAtTrue ? "  \u00b7  the real field of view" : (vfDigital ? "  \u00b7  digital zoom" : ""));
+            if (bands != CameraBands.TrueColour) subText += "\n<color=" + HudStyle.WarnHex + ">NIR simulated from the colour picture (the imagery has no NIR band)</color>";
+            var sub = new GUIContent(subText);
             Vector2 ss = HudStyle.SmallDim.CalcSize(sub);
             Shadowed(new Rect(x, y + ts.y, ss.x + 4f, ss.y), sub, HudStyle.SmallDim);
 
@@ -836,11 +923,42 @@ namespace Eosat1
             HudStyle.DrawPanel(rr);
             GUI.Label(new Rect(rr.x + p, rr.y + p * 0.5f, rs.x + 2f, rs.y), rc, HudStyle.Small);
 
+            if (bands == CameraBands.Ndvi) DrawNdviLegend(f, u);
+
             // bottom left: the keys
-            var kc = new GUIContent("[ ]  zoom      Shift + C  imagery      C  close");
+            var kc = new GUIContent("[ ]  zoom      I  bands      Shift + C  imagery      C  close");
             Vector2 ks = HudStyle.SmallDim.CalcSize(kc);
             float by = f.yMax - Mathf.Round(u * 0.6f) - ks.y;
             Shadowed(new Rect(x, by, ks.x + 4f, ks.y), kc, HudStyle.SmallDim);
+        }
+
+        static readonly Color[] NdviColours =
+        {
+            new Color(0.06f, 0.12f, 0.38f), new Color(0.62f, 0.52f, 0.38f), new Color(0.80f, 0.78f, 0.30f),
+            new Color(0.32f, 0.66f, 0.20f), new Color(0.04f, 0.38f, 0.10f),
+        };
+        static readonly string[] NdviNames = { "water", "bare", "sparse", "plants", "dense" };
+
+        /// <summary>Bottom right of the viewfinder: what the NDVI colours mean.</summary>
+        void DrawNdviLegend(Rect f, float u)
+        {
+            float sw = Mathf.Round(u * 3.2f), sh = Mathf.Round(u * 0.55f), p = Mathf.Round(u * 0.6f);
+            var title = new GUIContent("NDVI  (NIR \u2212 red) / (NIR + red)");
+            Vector2 tsz = HudStyle.SmallDim.CalcSize(title);
+            float w = Mathf.Max(sw * NdviColours.Length, tsz.x) + 2f * p;
+            float lineH = HudStyle.SmallDim.CalcSize(new GUIContent("water")).y;
+            float h = tsz.y + sh + lineH + p * 1.6f;
+            Rect box = new Rect(f.xMax - Mathf.Round(u * 0.9f) - w, f.yMax - Mathf.Round(u * 0.6f) - h, w, h);
+            HudStyle.DrawPanel(box);
+            GUI.Label(new Rect(box.x + p, box.y + p * 0.5f, tsz.x + 4f, tsz.y), title, HudStyle.SmallDim);
+            float x0 = box.x + (w - sw * NdviColours.Length) * 0.5f, y0 = box.y + p * 0.5f + tsz.y + 2f;
+            for (int i = 0; i < NdviColours.Length; i++)
+            {
+                HudStyle.Fill(new Rect(x0 + i * sw, y0, sw, sh), NdviColours[i]);
+                var nc = new GUIContent(NdviNames[i]);
+                Vector2 ns = HudStyle.SmallDim.CalcSize(nc);
+                GUI.Label(new Rect(x0 + i * sw + (sw - ns.x) * 0.5f, y0 + sh + 1f, ns.x + 2f, ns.y), nc, HudStyle.SmallDim);
+            }
         }
 
         static void Corners(Rect f, float len, float t, Color col)
@@ -888,7 +1006,7 @@ namespace Eosat1
                     float size = InsetSize();
                     r = new Rect(Screen.width - size - 14f, buttonPanel.yMax + 12f, size, size);
                 }
-                GUI.DrawTexture(r, target, ScaleMode.StretchToFill, false);
+                GUI.DrawTexture(r, Shown, ScaleMode.StretchToFill, false);
                 if (full)
                 {
                     DrawViewfinder(r, u);
