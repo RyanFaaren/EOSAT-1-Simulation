@@ -262,34 +262,31 @@ checking a change. The panel and foil textures come from
 strings × 2 rows × 18 cells, panel +Y 3 × 3 × 14).
 
 **The metal finish.** The body's gold foil (multi-layer insulation) is a metal surface, not a
-painted one, so it looks the way the reference pictures show: a brassy yellow gold that mirrors
-what is around it, broken up by the foil's waves and wrinkles.
+painted one, so it looks the way the reference pictures show: gold that mirrors what is around
+it, broken up by the foil's waves and wrinkles.
 
 - *Textures, 2048 × 2048, one picture per 900 mm of foil* (0.44 mm a pixel, no visible
   repeats on a face): `mli_gold.png` is the foil's own metal colour (no shading painted in),
-  `mli_gold_normal.png` its shape, `mli_gold_mask.png` how metallic (R) and how glossy (A) each
-  spot is. Tuned against the reference render: a smooth sheet with big, gentle sweeps of light
-  and dark, puckered patches and short curly creases in clusters, a few long folds, and only a
-  faint grain. Remake them with `python3 make_spacecraft_textures.py --only foil` (the settings
-  are `FOIL` at the top of the foil section).
-- *Something to reflect.* `SpaceReflections` adds a reflection probe at the spacecraft. By
-  default it sees a soft studio-style sky (`Resources/EosatReflectionSky.shader`), like the
-  light the reference render was made in: a broad warm key light round the Sun, a cooler fill
-  opposite, the Earth below as a bright cloudy glow, dark space. Mirroring the real sky
-  instead, the foil turned grey-green: the Earth map has no clouds, so the planet below is
-  dark blue, and the rest is black. The studio sky follows the Sun and the Earth and goes dark
-  in an eclipse; only the probe draws it (every camera clears to black), so you never see it
-  directly. Untick *Studio Sky* on the *EOSAT-1 App*'s `SpaceReflections` while playing to
-  compare with the real sky objects. It redraws a few times a second (more when time is sped
-  up); turning the spacecraft needs no redraw. It needs **Realtime Reflection Probes** in
-  Quality settings (switched on at start if not).
+  `mli_gold_normal.png` its broad waves, soft wrinkles, puckered patches, a few folds and a
+  fine grain, `mli_gold_mask.png` how metallic (R) and how glossy (A) each spot is: glossy
+  where the sheet is smooth, duller in the puckers and folds. Remake them with
+  `python3 make_spacecraft_textures.py --only foil`.
+- *Something to reflect.* The scene has no skybox, so metal used to mirror black and looked
+  like paint. `SpaceReflections` adds a reflection probe at the spacecraft that sees only the
+  sky: the Earth below (clouds, night side, city lights), the atmosphere's glow, the Moon, the
+  Sun and the stars. It redraws a few times a second (more when time is sped up), so the
+  reflections follow the ground below, sunrise, sunset and eclipses; turning the spacecraft
+  needs no redraw. The sky objects move to layer 29 so the probe can draw them alone (every
+  camera still draws them). It needs **Realtime Reflection Probes** in Quality settings, now
+  ticked (and switched on at start if not). Inspector settings on the *EOSAT-1 App* while
+  playing: resolution, how often it redraws, and *Empty Sky*, the faint colour metal shows
+  where it mirrors empty space.
 - *Camera hoods and cups* use their own satin bronze (`hood`), metallic 0.95.
 - *The solar panels are unchanged*: their faces, backs and edges have Environment Reflections
-  turned off.
+  turned off, so they look exactly as before.
 
-`Tools/preview_foil.py` draws the spacecraft the way URP Lit does in the simulation's light
-(the Sun, Earthshine, the probe's sky), handy for tuning the foil without Unity:
-`python3 preview_foil.py --compare reference.png --out cmp.png`.
+Like all metal in space, a face that mirrors empty sky is dark and a face that mirrors the
+sunlit Earth is bright; in the Earth's shadow everything goes dark, as it should.
 
 ### The dish antenna
 
@@ -443,7 +440,7 @@ EOSAT1/
   Editor/           EosatSceneBuilder (the EOSAT-1 menu; builds the spacecraft from the parts list)
                     EosatMenuTools (menu scene helpers; Play starts at the main menu)
   Resources/        EosatScreen.shader (the satellite camera screen in the headset), EosatSuit.shader (gloves),
-                    EosatDishReflector.png (the dish's face), EosatReflectionSky.shader (what the metal mirrors)
+                    EosatDishReflector.png (the dish's face)
   Shaders/          Planet, Atmosphere, SunGlow, Stars, UnlitColor, GlowAdditive, GridFloor, HudText
                     Room, UiPanel, MapScreen, ConsoleScreen (main menu)
   Textures/         earth_day, earth_night, moon; panel_a/panel_b (+ _mask), mli_gold (+ _normal, _mask)
@@ -455,7 +452,6 @@ Tools/
   dish_model.py                 the folding dish, the same shape as DishAntenna.cs
   make_dish_texture.py          the dish's face picture (Resources/EosatDishReflector.png)
   make_spacecraft_textures.py   solar panel and gold-foil textures (--only panels / --only foil)
-  preview_foil.py               the spacecraft as URP Lit draws it in the simulation's light
   eosat_physics.py              reference physics (same formulas as the C#)
   make_one_orbit.py             regenerates the one-orbit recording and runs physics checks
   mock_vr_stub.py               TCP stand-in for vr_stub.py, with --chaos
@@ -498,8 +494,7 @@ Tools/
   Use **EOSAT-1 > Reset Materials and Rebuild**.
 - **Plain white Earth or spacecraft**: same fix; it also happens if the textures were added
   after the first build.
-- **Gold foil looks dark or grey-green**: the reflections are not being drawn, or the studio sky
-  is off (*Studio Sky* on `SpaceReflections`; the Console says so if its shader is missing). Check
+- **Gold foil looks dark everywhere, like before**: the reflections are not being drawn. Check
   *Edit > Project Settings > Quality > Realtime Reflection Probes* is ticked for the level in
   use, and that the Hierarchy shows *Spacecraft Reflections* while playing. If you rebuilt the
   scene with **Reset Materials**, the materials come back from the parts list as they should.
