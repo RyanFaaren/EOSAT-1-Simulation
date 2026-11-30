@@ -135,7 +135,8 @@ namespace Eosat1
             LayoutDesktop();
             Vector2 m = InputShim.MousePosition();
             var gui = new Vector2(m.x, Screen.height - m.y);   // GUI space has y going down
-            bool over = panelRect.Contains(gui);
+            // hidden while the help card is open (and for the click that closes it)
+            bool over = panelRect.Contains(gui) && !DesktopHud.ManualOpen && !HudStyle.ModalActive;
 
             if (!mouseDragging && over && CanChange && InputShim.MouseDown(0)) mouseDragging = true;
             if (mouseDragging && !InputShim.MouseHeld(0)) mouseDragging = false;
@@ -148,8 +149,10 @@ namespace Eosat1
 
         void OnGUI()
         {
+            GUI.depth = 10;   // above the Views panel, below the control bar and the help card
             if (app == null) return;
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
+            if (DesktopHud.ManualOpen) return;   // the help card has the screen to itself
             if (white == null)
             {
                 white = new Texture2D(1, 1, TextureFormat.RGBA32, false);

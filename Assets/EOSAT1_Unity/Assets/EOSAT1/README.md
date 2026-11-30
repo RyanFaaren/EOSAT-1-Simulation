@@ -80,7 +80,9 @@ Everything can be done with the mouse:
   line, body axes, camera line.
 - **Rest the mouse on any button** and a sentence explains what it does.
 - **F1** (or the *All controls* button) opens a help card with every key. It opens by itself
-  the first time the simulation runs on a computer.
+  the first time the simulation runs on a computer. While it is open it has the screen to
+  itself: the rest is dimmed, the other panels (Views, status, speed bar, messages) step aside,
+  and keys and clicks wait. Click anywhere, F1 or Esc closes it.
 - **Tab** hides or shows the control bar, **H** the status panel.
 
 | Key | Does |

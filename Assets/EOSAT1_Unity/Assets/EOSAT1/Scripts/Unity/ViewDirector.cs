@@ -733,10 +733,11 @@ namespace Eosat1
 
         void OnGUI()
         {
+            GUI.depth = 50;   // behind the other panels (set on every pass, so Unity's ordering keeps it)
             if (!ready) return;   // on the laptop's screen with or without a headset in use
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
+            if (DesktopHud.ManualOpen) return;   // the help card has the screen to itself
             if (Event.current.type != EventType.Repaint) return;
-            GUI.depth = 50;   // behind the status panel and the key list
             HudStyle.Ensure();
             LayoutButtons();
             float u = HudStyle.Unit;
