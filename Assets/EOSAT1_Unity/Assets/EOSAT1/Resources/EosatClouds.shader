@@ -1,0 +1,143 @@
+// EOSAT-1 VR - a cloud layer over the whole Earth, like Google Earth's clouds: a see-through shell
+// just above the globe, made from layered noise (no texture), drifting slowly, lit by the Sun
+// (_EOSAT_SunDir, set by SpaceScene) with a warm edge at sunrise and sunset and dim on the night
+// side so city lights still glow through. Finer detail is added only where it can be seen, so
+// the satellite camera zoomed in gets small clouds without the far view paying for them.
+// Lives in a Resources folder so builds include it. Single-pass stereo included.
+Shader "EOSAT1/Clouds"
+{
+    Properties
+    {
+        _Coverage ("Coverage (0 none, 1 overcast)", Range(0, 1)) = 0.62
+        _Softness ("Edge softness", Range(0.02, 0.5)) = 0.18
+        _Opacity ("Opacity", Range(0, 1)) = 0.92
+        _Scale ("Size of the weather systems (smaller = bigger)", Range(1, 16)) = 7
+        _Detail ("Raggedness", Range(0.3, 0.8)) = 0.58
+        _Swirl ("Swirl", Range(0, 2)) = 1.2
+        _Drift ("Drift speed", Range(0, 0.05)) = 0.004
+        _MaxOctaves ("Most detail", Range(3, 10)) = 9
+        _Exposure ("Brightness", Range(0.2, 2)) = 1.0
+        _NightLevel ("How much city light shows through at night", Range(0, 1)) = 0.6
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Transparent" "Queue"="Transparent-60" "IgnoreProjector"="True" }
+        Pass
+        {
+            Cull Back
+            ZWrite Off
+            ZTest LEqual
+            Blend SrcAlpha OneMinusSrcAlpha
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.5
+            #include "UnityCG.cginc"
+
+            float _Coverage, _Softness, _Opacity, _Scale, _Detail, _Swirl, _Drift, _MaxOctaves, _Exposure, _NightLevel;
+            float4 _EOSAT_SunDir;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float3 dir : TEXCOORD0;   // Earth-fixed direction (unit sphere)
+                float3 nWS : TEXCOORD1;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2f vert (appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.dir = normalize(v.normal);
+                o.nWS = UnityObjectToWorldNormal(v.normal);
+                return o;
+            }
+
+            float hash(float3 p)
+            {
+                p = frac(p * 0.3183099 + 0.1);
+                p *= 17.0;
+                return frac(p.x * p.y * p.z * (p.x + p.y + p.z));
+            }
+
+            float noise(float3 x)
+            {
+                float3 i = floor(x);
+                float3 f = frac(x);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(lerp(hash(i + float3(0, 0, 0)), hash(i + float3(1, 0, 0)), f.x),
+                                 lerp(hash(i + float3(0, 1, 0)), hash(i + float3(1, 1, 0)), f.x), f.y),
+                            lerp(lerp(hash(i + float3(0, 0, 1)), hash(i + float3(1, 0, 1)), f.x),
+                                 lerp(hash(i + float3(0, 1, 1)), hash(i + float3(1, 1, 1)), f.x), f.y), f.z);
+            }
+
+            static const float3x3 Turn = float3x3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+
+            // layered noise, with as many layers as the pixel can show
+            float fbm(float3 p, float octaves, float gain)
+            {
+                float sum = 0.0, amp = 0.5, norm = 0.0;
+                [loop] for (int i = 0; i < 10; i++)
+                {
+                    float w = saturate(octaves - i);   // the last layer fades in, no popping
+                    if (w <= 0.0) break;
+                    sum += noise(p) * amp * w;
+                    norm += amp * w;
+                    p = mul(Turn, p) * 2.03;
+                    amp *= gain;
+                }
+                return sum / max(norm, 1e-4);
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float3 d = normalize(i.dir);
+
+                // slow drift: turn the pattern about the poles, and let it change a little
+                float a = _Time.y * _Drift;
+                float ca = cos(a), sa = sin(a);
+                float3 p = float3(ca * d.x - sa * d.z, d.y, sa * d.x + ca * d.z) * _Scale;
+                p += float3(0.0, _Time.y * _Drift * 0.7, 0.0);
+
+                // how much detail this pixel can show
+                float foot = max(length(ddx(p)), length(ddy(p)));
+                float octaves = clamp(-log2(max(foot, 1e-6)) - 0.5, 2.0, _MaxOctaves);   // each layer at least ~2 pixels: no shimmer
+
+                // swirls: bend the pattern by a coarser one (weather systems)
+                float3 q = float3(fbm(p + float3(1.7, 9.2, 3.1), 3.0, 0.5), fbm(p + float3(8.3, 2.8, 5.4), 3.0, 0.5), fbm(p + float3(4.1, 6.6, 0.7), 3.0, 0.5));
+                float n = fbm(p + _Swirl * 2.0 * (q - 0.5), octaves, _Detail);
+
+                // fewer clouds over the subtropical deserts, more at the equator and in the storm tracks
+                float lat = abs(d.y);
+                float bands = 0.06 * cos(lat * 9.0) - 0.04;
+                float cover = smoothstep(1.0 - _Coverage - bands, 1.0 - _Coverage - bands + _Softness, n);
+                if (cover <= 0.002) discard;
+
+                float3 N = normalize(i.nWS);
+                float3 L = normalize(_EOSAT_SunDir.xyz + float3(0.0, 1e-6, 0.0));
+                float ndl = dot(N, L);
+                float lit = saturate(ndl);
+                float twilight = smoothstep(-0.1, 0.08, ndl);
+                float3 col = float3(1.0, 1.0, 1.0) * (0.12 + 0.88 * lit) * twilight * _Exposure;
+                col *= lerp(float3(1.0, 0.62, 0.42), float3(1.0, 1.0, 1.0), saturate(ndl * 5.0 + 0.2));   // sunrise / sunset
+                col *= 0.82 + 0.18 * saturate((n - 0.5) * 3.0);                                         // thicker = brighter tops
+                float alpha = cover * _Opacity * lerp(1.0 - _NightLevel, 1.0, twilight);
+                return fixed4(col, alpha);
+            }
+            ENDCG
+        }
+    }
+    FallBack Off
+}
