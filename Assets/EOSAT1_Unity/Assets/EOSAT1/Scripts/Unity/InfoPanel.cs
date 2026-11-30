@@ -182,6 +182,7 @@ namespace Eosat1
             GUI.depth = 10;   // above the Views panel, below the control bar and the help card
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
             if (DesktopHud.ManualOpen) return;   // the help card has the screen to itself
+            if (PhotoMode.HideUi) return;   // a screenshot without the panels
             // drawn on the computer's screen even while the headset is in use (it never shows in the headset)
             if (app == null) return;
             if (Event.current.type != EventType.Repaint) return;

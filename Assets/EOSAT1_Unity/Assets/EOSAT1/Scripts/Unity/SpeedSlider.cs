@@ -153,6 +153,7 @@ namespace Eosat1
             if (app == null) return;
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
             if (ViewDirector.CleanCameraScreen) return;   // full-screen camera: the picture alone
+            if (PhotoMode.HideUi) return;   // a screenshot without the panels
             if (DesktopHud.ManualOpen) return;   // the help card has the screen to itself
             if (white == null)
             {

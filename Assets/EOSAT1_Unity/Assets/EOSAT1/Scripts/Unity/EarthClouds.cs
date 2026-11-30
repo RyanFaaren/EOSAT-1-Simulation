@@ -8,7 +8,7 @@
 //   X   clouds on / off (remembered)
 //
 // Coverage, size, drift and brightness can be tuned on the "Clouds" object's material while
-// playing. Adds itself to the simulation at runtime, like the Google Earth link.
+// playing. Adds itself to the simulation at runtime, like the speed slider.
 using Eosat1.Core;
 using UnityEngine;
 using UnityEngine.Rendering;

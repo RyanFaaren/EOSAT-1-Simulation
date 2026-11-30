@@ -11,7 +11,7 @@
 // Only the satellite camera sees the tiles (the Earth around you stays the drawn globe, so the
 // patch doesn't show as a square); tick "Also On The Big Earth" in the Inspector to see them
 // there too. Needs an internet connection; without one the camera shows the drawn Earth as before.
-// Adds itself to the simulation at runtime, like the Google Earth link.
+// Adds itself to the simulation at runtime, like the speed slider.
 using System;
 using System.Collections.Generic;
 using Eosat1.Core;

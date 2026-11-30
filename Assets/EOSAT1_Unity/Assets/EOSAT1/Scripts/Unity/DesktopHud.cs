@@ -140,13 +140,13 @@ namespace Eosat1
         // ------------------------------------------------------------------ the pages of the bar
         // TIME and MORE are on every page; the rest is split in three (Tab goes to the next one):
         //   SATELLITE  deploy, point, faults (Sandbox) / ask mission control (Live link)
-        //   CAMERA     the satellite camera: views, zoom, bands, imagery, Google Earth
+        //   CAMERA     the satellite camera: views, zoom, bands, real photos
         //   VIEWS      what is drawn on the Earth and on the satellite, and where you look from
         public static readonly string[] PageNames = { "SATELLITE", "CAMERA", "VIEWS" };
         static readonly string[] PageTips =
         {
             "Open the panels and antenna, point the satellite, test faults (Sandbox), or ask mission control (Live link).",
-            "The satellite's own camera: corner or full screen, zoom, infrared and NDVI, real photos, Google Earth.",
+            "The satellite's own camera: corner or full screen, zoom, infrared and NDVI, real photos.",
             "What is drawn on the Earth and on the satellite, and where you look from.",
         };
         const string PageKey = "eosat1.hud.page";
@@ -279,10 +279,6 @@ namespace Eosat1
             Btn real = Add(cam, "Real photos", "Shift C", "Real satellite photos of the ground in the camera view (needs the internet). Off: the drawn Earth.",
                            delegate { if (EarthImagery.Instance != null) EarthImagery.Instance.Toggle(); });
             real.On = delegate { return EarthImagery.Instance != null && EarthImagery.Instance.imageryOn; };
-            Add(cam, "Google Earth", "E", "Open Google Earth Pro and have it follow the camera live (needs Earth Pro installed).",
-                delegate { GoogleEarthLink g = Find<GoogleEarthLink>(); if (g != null) g.OpenEarthPro(); });
-            Add(cam, "Earth on the web", "Shift E", "Open the same spot in Google Earth in the browser (a snapshot, it doesn't follow).",
-                delegate { GoogleEarthLink g = Find<GoogleEarthLink>(); if (g != null) g.OpenWeb(); });
             Btn line = Add(cam, "Camera line", "B", "Show the line the camera looks along and the patch of Earth it sees.",
                            delegate { app.ToggleBoresight(); });
             line.On = delegate { return app.satelliteView != null && app.satelliteView.BoresightVisible; };
@@ -337,6 +333,8 @@ namespace Eosat1
                              delegate { app.CycleFeed(); });
             source.AltLabel = "Live link";
             source.Text = delegate { return app.ActiveFeed == FeedKind.Tcp ? "Live link" : app.ActiveFeed == FeedKind.Replay ? "Replay" : "Sandbox"; };
+            Add(more, "Screenshot", "F12", "Save a picture of the screen without the panels (Ctrl+F12 with them). Shift+F12 takes a whole showcase set by itself: angles, axes, the whole Earth, eclipse, the camera's bands, the interface.",
+                delegate { PhotoMode pm = Find<PhotoMode>(); if (pm != null) pm.TakeOne(); });
             Add(more, "All controls", "F1", "Open the help card: every key and what it does, page by page.", delegate { ToggleHelp(); });
             Add(more, "Main menu", "Esc", "Leave the simulation and go back to the mission control room.", delegate { LeaveToMenu(); });
         }
@@ -616,6 +614,7 @@ namespace Eosat1
             GUI.depth = -20;
             if (!built) return;   // on the laptop's screen with or without a headset in use
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
+            if (PhotoMode.HideUi) return;   // a screenshot without the panels
             if (Event.current.type != EventType.Repaint) return;
             HudStyle.Ensure();
             float u = HudStyle.Unit;
@@ -794,8 +793,7 @@ namespace Eosat1
                         "[    ]", "zoom out / in (real view: 29.9°)",
                         "I", "bands: colour / infrared / NDVI",
                         "Shift+C", "real satellite photos on / off",
-                        "E", "Google Earth Pro, following live",
-                        "Shift+E", "Google Earth on the web",
+                        "F12", "screenshot (Shift+F12: showcase set)",
                         "B", "camera line and footprint" },
                 new[] { "ON THE EARTH", "1",
                         "X", "clouds",
@@ -823,8 +821,8 @@ namespace Eosat1
                         "Shift ← →", "roll",
                         "X", "level out",
                         "Enter", "flight keys on / off",
-                        "", "while flying, E and X fly: clouds and",
-                        "", "Google Earth are on the control bar" },
+                        "", "while flying, X levels out: clouds are",
+                        "", "on the control bar (VIEWS page)" },
                 new[] { "THE DRAWN LAPTOP", "1",
                         "J", "place it (controllers on its sides)",
                         "Shift+J", "hide / show it",

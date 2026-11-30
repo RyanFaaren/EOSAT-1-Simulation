@@ -92,6 +92,12 @@ namespace Eosat1
             rig = FindAnyObjectByType<VrRig>();
         }
 
+        /// <summary>Jump to preset viewpoint i (the laptop's camera; PhotoMode uses it).</summary>
+        public void SetViewIndex(int i)
+        {
+            SetView(i);
+        }
+
         /// <summary>The next viewpoint (V): around the satellite on the laptop, or the headset's viewpoints.</summary>
         public void NextView()
         {
@@ -166,7 +172,7 @@ namespace Eosat1
             }
 
             // back to the main menu (when the menu scene is in the build list)
-            if (InputShim.Down(KeyCode.Escape) && DesktopHud.EscapeFrame != Time.frameCount
+            if (InputShim.Down(KeyCode.Escape) && DesktopHud.EscapeFrame != Time.frameCount && !PhotoMode.Running   // Esc stops the showcase instead
                 && Application.CanStreamedLevelBeLoaded(MenuSettings.MenuSceneName))
             {
                 UnityEngine.SceneManagement.SceneManager.LoadScene(MenuSettings.MenuSceneName);
