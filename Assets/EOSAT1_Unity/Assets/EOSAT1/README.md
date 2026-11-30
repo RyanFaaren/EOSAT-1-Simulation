@@ -29,8 +29,9 @@ the solar-panel end (see *The dish antenna* below).
 > The C# is checked outside Unity, not inside Unity itself: most of it was compiled against
 > stand-ins for Unity's API, and the wrist info pad, the quieter jetpack, the new settings, the
 > laptop controls during VR, the new VR menu pages, the wrist camera, the dish antenna, and the
-> keyboard flight with the restyled laptop in the headset were checked by hand only (the dish's shape and folding also in `Tools/preview_model.py`). If the Console
-> shows an error, paste it to me.
+> keyboard flight with the restyled laptop in the headset were checked by hand only (the dish's
+> shape and folding also in `Tools/preview_model.py`). If the Console shows an error, paste it
+> to me.
 
 **Updating from an earlier version:** copy the new files over the old ones, then use
 **EOSAT-1 > Reset Materials and Rebuild** (it makes the new spacecraft materials and
