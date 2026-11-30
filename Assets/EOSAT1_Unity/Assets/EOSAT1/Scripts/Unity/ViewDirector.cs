@@ -93,6 +93,9 @@ namespace Eosat1
         Mesh arrowMesh;
         Material arrowMaterial;
         string cameraLabel = "", cameraLabelShort = "", headsetHeader = "", headsetFooter = "";
+        // the full-screen viewfinder's readouts
+        string vfWide = "", vfAcross = "", vfNadir = "", vfCredit = "";
+        bool vfEclipse, vfAtTrue;
         float nextLabel;
 
         /// <summary>Set by VrWristCamera: the picture pops out of the right wrist instead of floating over the right controller.</summary>
@@ -103,6 +106,11 @@ namespace Eosat1
         public bool CameraLive { get { return satCamera != null && satCamera.enabled && target != null; } }
         /// <summary>The satellite camera itself (EarthImagery shows its tiles only to this camera).</summary>
         public Camera SatCamera { get { return satCamera; } }
+        /// <summary>
+        /// The camera fills the laptop's screen (C twice): the other on-screen panels step aside so
+        /// only the picture and its viewfinder show (InfoPanel, DesktopHud, SpeedSlider check this).
+        /// </summary>
+        public static bool CleanCameraScreen { get; private set; }
         /// <summary>For the headset's wrist camera: how wide the view is and how much ground that covers.</summary>
         public string HeadsetHeader { get { return headsetHeader; } }
         /// <summary>For the headset's wrist camera: off nadir, the real view, eclipse (rich text).</summary>
@@ -590,7 +598,7 @@ namespace Eosat1
             }
 
             // the buttons (the laptop's screen, with or without a headset in use)
-            if (!HudStyle.ModalActive && InputShim.MouseDown(0))
+            if (!HudStyle.ModalActive && !CleanCameraScreen && InputShim.MouseDown(0))
             {
                 LayoutButtons();
                 Vector2 m = InputShim.MousePosition();
@@ -604,6 +612,12 @@ namespace Eosat1
             }
 
             UpdateSatCamera(headset);
+            CleanCameraScreen = display == SatCameraDisplay.Full && CameraLive && !VrPreview.Active;
+        }
+
+        void OnDisable()
+        {
+            CleanCameraScreen = false;
         }
 
         void UpdateSatCamera(bool headset)
@@ -685,6 +699,12 @@ namespace Eosat1
             text += "   " + offNadir.ToString("0.0", Inv) + " deg off nadir";
             if (space.Illumination < 0.5) text += "   <color=" + HudStyle.WarnHex + ">ECLIPSE</color>";
             string credit = EarthImagery.CreditShowing;
+            vfWide = fieldOfViewDeg.ToString("0.0", Inv) + "\u00b0";
+            vfAcross = offNadir < 60.0 ? across.ToString("0", Inv) + " km" : "";
+            vfNadir = offNadir.ToString("0.0", Inv) + "\u00b0";
+            vfEclipse = space.Illumination < 0.5;
+            vfAtTrue = atTrue;
+            vfCredit = credit;
             if (credit.Length > 0) text += "   " + credit;
             cameraLabel = text;
             cameraLabelShort = "<b><color=" + HudStyle.AccentHex + ">DRAGONEYE</color></b>   " + fieldOfViewDeg.ToString("0.0", Inv) + " deg"
@@ -738,6 +758,113 @@ namespace Eosat1
             if (hover) HudStyle.SetTip(r, Tips[tip]);
         }
 
+        float TrueFraction()
+        {
+            return Mathf.Tan(0.5f * TrueFieldOfViewDeg * Mathf.Deg2Rad) / Mathf.Tan(0.5f * fieldOfViewDeg * Mathf.Deg2Rad);
+        }
+
+        /// <summary>The full-screen camera: a clean viewfinder over the picture, nothing else.</summary>
+        void DrawViewfinder(Rect r, float u)
+        {
+            Color line = HudStyle.WithAlpha(HudStyle.TextBright, 0.75f);
+            Color soft = HudStyle.WithAlpha(HudStyle.TextBright, 0.45f);
+            float m = Mathf.Round(u * 1.6f);           // margin from the screen's edge
+            float t = Mathf.Max(2f, Mathf.Round(u * 0.12f));
+            float len = Mathf.Round(u * 2.4f);
+
+            // corner brackets
+            Rect f = new Rect(r.x + m, r.y + m, r.width - 2f * m, r.height - 2f * m);
+            Corners(f, len, t, line);
+
+            // the boresight: a cross with an open middle
+            Vector2 c = r.center;
+            float gap = Mathf.Round(u * 0.45f), arm = Mathf.Round(u * 1.1f);
+            float h = Mathf.Max(1f, Mathf.Round(t * 0.5f));
+            HudStyle.Fill(new Rect(c.x - gap - arm, c.y - h * 0.5f, arm, h), line);
+            HudStyle.Fill(new Rect(c.x + gap, c.y - h * 0.5f, arm, h), line);
+            HudStyle.Fill(new Rect(c.x - h * 0.5f, c.y - gap - arm, h, arm), line);
+            HudStyle.Fill(new Rect(c.x - h * 0.5f, c.y + gap, h, arm), line);
+
+            // the real instrument's view, when zoomed out past it
+            float tf = TrueFraction();
+            if (tf < 0.7f)
+            {
+                float bw = Mathf.Max(u * 1.5f, r.height * tf);
+                Rect box = new Rect(c.x - bw * 0.5f, c.y - bw * 0.5f, bw, bw);
+                Corners(box, Mathf.Max(4f, bw * 0.18f), h, soft);
+                var bc = new GUIContent("real view");
+                Vector2 bs = HudStyle.SmallDim.CalcSize(bc);
+                Shadowed(new Rect(box.x, box.y - bs.y - 2f, bs.x, bs.y), bc, HudStyle.SmallDim);
+            }
+
+            // top left: what this is
+            float x = f.x + Mathf.Round(u * 0.9f), y = f.y + Mathf.Round(u * 0.6f);
+            var title = new GUIContent("<b>" + HudStyle.Spaced("DRAGONEYE") + "</b>");
+            Vector2 ts = HudStyle.Header.CalcSize(title);
+            Shadowed(new Rect(x, y, ts.x + 4f, ts.y), title, HudStyle.Header);
+            var sub = new GUIContent(vfAtTrue ? "satellite camera  \u00b7  the real field of view" : "satellite camera");
+            Vector2 ss = HudStyle.SmallDim.CalcSize(sub);
+            Shadowed(new Rect(x, y + ts.y, ss.x + 4f, ss.y), sub, HudStyle.SmallDim);
+
+            // top right: the imagery credit, then eclipse
+            float ry = y;
+            if (vfCredit.Length > 0)
+            {
+                var cc = new GUIContent(vfCredit);
+                Vector2 cs = HudStyle.SmallDim.CalcSize(cc);
+                Shadowed(new Rect(f.xMax - Mathf.Round(u * 0.9f) - cs.x, ry, cs.x + 4f, cs.y), cc, HudStyle.SmallDim);
+                ry += cs.y + Mathf.Round(u * 0.4f);
+            }
+            if (vfEclipse)
+            {
+                var ec = new GUIContent("ECLIPSE");
+                Vector2 es = HudStyle.Chip.CalcSize(ec);
+                Color old = GUI.color;
+                GUI.color = new Color(1f, 0.85f, 0.45f, 1f);
+                GUI.Box(new Rect(f.xMax - Mathf.Round(u * 0.9f) - es.x, ry, es.x, Mathf.Round(u * 1.4f)), ec, HudStyle.Chip);
+                GUI.color = old;
+            }
+
+            // bottom middle: the readouts
+            string read = "<color=" + HudStyle.DimHex + ">WIDE</color>  " + vfWide
+                        + (vfAcross.Length > 0 ? "        <color=" + HudStyle.DimHex + ">ACROSS</color>  " + vfAcross : "")
+                        + "        <color=" + HudStyle.DimHex + ">OFF NADIR</color>  " + vfNadir;
+            var rc = new GUIContent(read);
+            Vector2 rs = HudStyle.Small.CalcSize(rc);
+            float p = Mathf.Round(u * 0.6f);
+            Rect rr = new Rect(c.x - rs.x * 0.5f - p, f.yMax - Mathf.Round(u * 0.6f) - rs.y - p, rs.x + 2f * p, rs.y + p);
+            HudStyle.DrawPanel(rr);
+            GUI.Label(new Rect(rr.x + p, rr.y + p * 0.5f, rs.x + 2f, rs.y), rc, HudStyle.Small);
+
+            // bottom left: the keys
+            var kc = new GUIContent("[ ]  zoom      Shift + C  imagery      C  close");
+            Vector2 ks = HudStyle.SmallDim.CalcSize(kc);
+            float by = f.yMax - Mathf.Round(u * 0.6f) - ks.y;
+            Shadowed(new Rect(x, by, ks.x + 4f, ks.y), kc, HudStyle.SmallDim);
+        }
+
+        static void Corners(Rect f, float len, float t, Color col)
+        {
+            HudStyle.Fill(new Rect(f.x, f.y, len, t), col);
+            HudStyle.Fill(new Rect(f.x, f.y, t, len), col);
+            HudStyle.Fill(new Rect(f.xMax - len, f.y, len, t), col);
+            HudStyle.Fill(new Rect(f.xMax - t, f.y, t, len), col);
+            HudStyle.Fill(new Rect(f.x, f.yMax - t, len, t), col);
+            HudStyle.Fill(new Rect(f.x, f.yMax - len, t, len), col);
+            HudStyle.Fill(new Rect(f.xMax - len, f.yMax - t, len, t), col);
+            HudStyle.Fill(new Rect(f.xMax - t, f.yMax - len, t, len), col);
+        }
+
+        /// <summary>Text with a soft dark shadow, readable over bright ground.</summary>
+        static void Shadowed(Rect r, GUIContent c, GUIStyle style)
+        {
+            Color old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), c, style);
+            GUI.color = old;
+            GUI.Label(r, c, style);
+        }
+
         void OnGUI()
         {
             if (!ready) return;   // on the laptop's screen with or without a headset in use
@@ -762,7 +889,12 @@ namespace Eosat1
                     r = new Rect(Screen.width - size - 14f, buttonPanel.yMax + 12f, size, size);
                 }
                 GUI.DrawTexture(r, target, ScaleMode.StretchToFill, false);
-                if (!full) HudStyle.Frame(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), HudStyle.WithAlpha(HudStyle.Accent, 0.85f), 2f);
+                if (full)
+                {
+                    DrawViewfinder(r, u);
+                    return;   // the picture alone: no buttons over it (C closes it)
+                }
+                HudStyle.Frame(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), HudStyle.WithAlpha(HudStyle.Accent, 0.85f), 2f);
 
                 // cross at the boresight, and the real instrument's view when zoomed out
                 Color mark = HudStyle.WithAlpha(HudStyle.Amber, 0.9f);
@@ -770,22 +902,19 @@ namespace Eosat1
                 float arm = Mathf.Max(6f, r.height * 0.02f);
                 HudStyle.Fill(new Rect(c.x - arm, c.y - 0.5f, arm * 2f, 1f), mark);
                 HudStyle.Fill(new Rect(c.x - 0.5f, c.y - arm, 1f, arm * 2f), mark);
-                float trueFraction = Mathf.Tan(0.5f * TrueFieldOfViewDeg * Mathf.Deg2Rad) / Mathf.Tan(0.5f * fieldOfViewDeg * Mathf.Deg2Rad);
+                float trueFraction = TrueFraction();
                 if (trueFraction < 0.7f)
                 {
                     float bw = Mathf.Max(8f, r.width * trueFraction);
                     HudStyle.Frame(new Rect(c.x - bw * 0.5f, c.y - bw * 0.5f, bw, bw), mark, 1f);
                 }
 
-                string text = full ? cameraLabel : cameraLabelShort;
-                if (full) text += (trueFraction < 0.7f ? "     box = the real 44 km wide view" : "")
-                                  + "     <color=" + HudStyle.DimHex + ">wheel or [ ] zoom     Shift + C real imagery     C close</color>";
-                var lc = new GUIContent(text);
+                var lc = new GUIContent(cameraLabelShort);
                 Vector2 ls = HudStyle.Small.CalcSize(lc);
                 float lp = Mathf.Round(u * 0.6f);
-                float lw = Mathf.Min(ls.x + lp * 2f, full ? Screen.width - 24f : r.width + 4f);
+                float lw = Mathf.Min(ls.x + lp * 2f, r.width + 4f);
                 float lh = ls.y + lp;
-                Rect lr = full ? new Rect((Screen.width - lw) * 0.5f, 12f, lw, lh) : new Rect(r.xMax + 2f - lw, r.yMax + 8f, lw, lh);
+                Rect lr = new Rect(r.xMax + 2f - lw, r.yMax + 8f, lw, lh);
                 HudStyle.DrawPanel(lr);
                 GUI.Label(new Rect(lr.x + lp, lr.y + lp * 0.5f, lr.width - lp * 2f, ls.y), lc, HudStyle.Small);
             }

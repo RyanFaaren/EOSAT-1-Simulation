@@ -135,7 +135,7 @@ namespace Eosat1
             LayoutDesktop();
             Vector2 m = InputShim.MousePosition();
             var gui = new Vector2(m.x, Screen.height - m.y);   // GUI space has y going down
-            bool over = panelRect.Contains(gui);
+            bool over = panelRect.Contains(gui) && !ViewDirector.CleanCameraScreen;   // hidden behind the full-screen camera
 
             if (!mouseDragging && over && CanChange && InputShim.MouseDown(0)) mouseDragging = true;
             if (mouseDragging && !InputShim.MouseHeld(0)) mouseDragging = false;
@@ -150,6 +150,7 @@ namespace Eosat1
         {
             if (app == null) return;
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
+            if (ViewDirector.CleanCameraScreen) return;   // full-screen camera: the picture alone
             if (white == null)
             {
                 white = new Texture2D(1, 1, TextureFormat.RGBA32, false);

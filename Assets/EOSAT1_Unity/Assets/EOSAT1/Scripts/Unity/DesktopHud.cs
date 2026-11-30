@@ -269,7 +269,7 @@ namespace Eosat1
             }
 
             // the rectangles are the ones the last drawn frame laid out
-            if (BarVisible && InputShim.MouseDown(0))
+            if (BarVisible && !ViewDirector.CleanCameraScreen && InputShim.MouseDown(0))
             {
                 Vector2 m = ToBar(HudStyle.Mouse());
                 for (int i = 0; i < shown.Count; i++)
@@ -406,6 +406,12 @@ namespace Eosat1
             Vector2 mouse = HudStyle.Mouse();
             float above = Screen.height - Margin;
 
+            bool clean = ViewDirector.CleanCameraScreen && !helpOpen;   // full-screen camera: the picture alone
+            if (clean)
+            {
+                TopOfControls = above;
+                return;
+            }
             if (BarVisible)
             {
                 Layout();

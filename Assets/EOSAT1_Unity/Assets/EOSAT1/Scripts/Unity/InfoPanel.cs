@@ -188,7 +188,7 @@ namespace Eosat1
             float pad = Mathf.Round(u * 0.8f);
             float margin = 12f;
 
-            if (showOnScreen) DrawStatus(u, pad, margin);
+            if (showOnScreen && !ViewDirector.CleanCameraScreen) DrawStatus(u, pad, margin);   // full-screen camera: the picture alone
             DrawLinkWarning();   // the key list is gone: DesktopHud's control bar replaced it
 
             // the latest message, for a few seconds, fading out at the end
