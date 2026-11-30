@@ -87,12 +87,22 @@ namespace Eosat1.Core
         public double WingPyW = double.NaN, WingMyW = double.NaN, WingPyA = double.NaN, WingMyA = double.NaN;
         /// <summary>The body-mounted cells, all six faces together (wings excluded).</summary>
         public double BodyFacesW = double.NaN;
+        /// <summary>Each body face's cells, smo-vr/1 axes, in the order of FaceNames (+X -X +Y -Y +Z -Z); NaN = not sent.</summary>
+        public double[] FaceW = { double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN };
+        public static readonly string[] FaceKeys = { "px", "mx", "py", "my", "pz", "mz" };
+        public static readonly string[] FaceNames = { "+X", "-X", "+Y", "-Y", "+Z", "-Z" };
         public bool HasStrings, StringAEnabled = true, StringBEnabled = true;
+        public double StringAV = double.NaN, StringAA = double.NaN, StringBV = double.NaN, StringBA = double.NaN;
         public double BatterySocPct = double.NaN, BatteryVoltageV = double.NaN, BatteryCurrentA = double.NaN, BatteryTempC = double.NaN;
         public bool HasCharging, Charging;
         public int LoadShedStage = -1;
 
-        public PowerInfo Clone() { return (PowerInfo)MemberwiseClone(); }
+        public PowerInfo Clone()
+        {
+            var c = (PowerInfo)MemberwiseClone();
+            c.FaceW = (double[])FaceW.Clone();
+            return c;
+        }
     }
 
     public enum MessageKind
@@ -385,11 +395,17 @@ namespace Eosat1.Core
                     any = true;
                 }
                 if (any) w.BodyFacesW = sum;
+                for (int i = 0; i < PowerInfo.FaceKeys.Length; i++)
+                    w.FaceW[i] = Num(MiniJson.Obj(faces, PowerInfo.FaceKeys[i]), "power_w");
             }
             var strings = MiniJson.Obj(p, "strings");
             bool en;
             if (MiniJson.TryBool(MiniJson.Obj(strings, "a"), "enabled", out en)) { w.HasStrings = true; w.StringAEnabled = en; }
             if (MiniJson.TryBool(MiniJson.Obj(strings, "b"), "enabled", out en)) { w.HasStrings = true; w.StringBEnabled = en; }
+            w.StringAV = Num(MiniJson.Obj(strings, "a"), "voltage_v");
+            w.StringAA = Num(MiniJson.Obj(strings, "a"), "current_a");
+            w.StringBV = Num(MiniJson.Obj(strings, "b"), "voltage_v");
+            w.StringBA = Num(MiniJson.Obj(strings, "b"), "current_a");
             var bat = MiniJson.Obj(p, "battery");
             w.BatterySocPct = Num(bat, "soc_pct");
             w.BatteryVoltageV = Num(bat, "voltage_v");

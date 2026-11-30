@@ -185,6 +185,7 @@ namespace Eosat1
             }
             batteryLabel = Label("Battery Label", U(-0.22f, 0, 0), "", new Color(0.6f, 1f, 0.7f));
             batteryText = batteryLabel != null ? batteryLabel.GetComponent<TextMesh>() : null;
+            BuildFacePower(hx, hy, hz);
 
             // tell the rest of the app about the new cells: zenith when deployed (body -Z)
             view.cellsMinusY = cells[0];
@@ -395,12 +396,135 @@ namespace Eosat1
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
                 string t = "BATTERY " + p.BatterySocPct.ToString("0", inv) + "%";
                 if (p.HasCharging) t += p.Charging ? "  CHARGING" : "  DRAINING";
-                if (p.LoadShedStage > 0) t += "\nLOAD SHED " + p.LoadShedStage.ToString(inv);
+                if (p.LoadShedStage > 0) t += "\nLOAD SHED " + p.LoadShedStage.ToString(inv) + " of 3";
+                bool stringOff = p.HasStrings && (!p.StringAEnabled || !p.StringBEnabled);
+                if (p.HasStrings && (FacePowerView || stringOff))
+                    t += "\n" + StringLine("A", p.StringAEnabled, p.StringAV, p.StringAA) + "   " + StringLine("B", p.StringBEnabled, p.StringBV, p.StringBA);
                 batteryText.text = t;
-                batteryText.color = p.BatterySocPct < 15 || p.LoadShedStage > 0 ? new Color(1f, 0.4f, 0.35f)
+                batteryText.color = p.BatterySocPct < 15 || p.LoadShedStage > 0 || stringOff ? new Color(1f, 0.4f, 0.35f)
                                   : p.BatterySocPct < 35 ? new Color(1f, 0.82f, 0.4f) : new Color(0.6f, 1f, 0.7f);
             }
             Show(batteryLabel, battery);
+            ShowFacePower(p);
+        }
+
+        // ------------------------------------------------------------------ power per face (Shift + P)
+        // Channel 2 sends each body face's cells (body_faces px..mz) and the two array strings. With
+        // the power view on, each face glows from dark blue (nothing) to amber (the most a face has
+        // made this run) with its watts, and the strings and load shedding are listed under the battery.
+        const string FacePowerKey = "eosat1.view.facePower";
+        static int facePowerPref = -1;
+        /// <summary>The power-per-face view (Shift + P), remembered.</summary>
+        public static bool FacePowerView
+        {
+            get
+            {
+                if (facePowerPref < 0) facePowerPref = PlayerPrefs.GetInt(FacePowerKey, 0);
+                return facePowerPref != 0;
+            }
+            set
+            {
+                facePowerPref = value ? 1 : 0;
+                PlayerPrefs.SetInt(FacePowerKey, facePowerPref);
+                PlayerPrefs.Save();
+            }
+        }
+
+        readonly GameObject[] faceGlow = new GameObject[6];
+        readonly Mesh[] faceMesh = new Mesh[6];
+        readonly GameObject[] faceLabel = new GameObject[6];
+        readonly TextMesh[] faceText = new TextMesh[6];
+        readonly float[] faceShown = new float[6];
+        Material faceMaterial;
+        float peakFaceW = 1f;
+
+        void BuildFacePower(float hx, float hy, float hz)
+        {
+            Shader sh = Shader.Find("EOSAT1/Strip");
+            if (sh == null) return;
+            faceMaterial = new Material(sh) { name = "EOSAT1 Face Power" };
+            faceMaterial.SetFloat("_EdgeWidth", 0.08f);
+            faceMaterial.SetFloat("_EdgeBoost", 2.2f);
+            const float lift = 0.006f, labelOut = 0.07f;
+            // centre, normal, and the two directions the face spans (body axes)
+            Vector3[] n = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+            float[] half = { hx, hx, hy, hy, hz, hz };
+            for (int i = 0; i < 6; i++)
+            {
+                Vector3 nb = n[i];
+                Vector3 a = Mathf.Abs(nb.x) > 0.5f ? Vector3.up : Vector3.right;
+                Vector3 b = Vector3.Cross(nb, a);
+                float ea = Extent(a, hx, hy, hz) * 0.94f, eb = Extent(b, hx, hy, hz) * 0.94f;
+                Vector3 c = nb * (half[i] + lift);
+                var mesh = new Mesh { name = "EOSAT1 Face Power " + PowerInfo.FaceNames[i] };
+                mesh.vertices = new[]
+                {
+                    UB(c - a * ea - b * eb), UB(c + a * ea - b * eb), UB(c + a * ea + b * eb), UB(c - a * ea + b * eb),
+                };
+                mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+                mesh.colors = new[] { Color.clear, Color.clear, Color.clear, Color.clear };
+                mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+                mesh.RecalculateBounds();
+                var go = new GameObject("Face Power " + PowerInfo.FaceNames[i]);
+                go.transform.SetParent(root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = faceMaterial;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                go.SetActive(false);
+                faceGlow[i] = go;
+                faceMesh[i] = mesh;
+                faceLabel[i] = Label("Face Power Label " + PowerInfo.FaceNames[i], UB(nb * (half[i] + labelOut)), "", new Color(1f, 0.85f, 0.5f));
+                faceText[i] = faceLabel[i] != null ? faceLabel[i].GetComponent<TextMesh>() : null;
+            }
+        }
+
+        static float Extent(Vector3 dirBody, float hx, float hy, float hz)
+        {
+            return Mathf.Abs(dirBody.x) * hx + Mathf.Abs(dirBody.y) * hy + Mathf.Abs(dirBody.z) * hz;
+        }
+
+        /// <summary>A body-axes point (metres, real size) in the model's local space.</summary>
+        Vector3 UB(Vector3 body) { return U(body.x, body.y, body.z); }
+
+        void ShowFacePower(PowerInfo p)
+        {
+            bool view = FacePowerView && p != null;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            for (int i = 0; i < 6; i++)
+            {
+                double w = view ? p.FaceW[i] : double.NaN;
+                bool has = !double.IsNaN(w);
+                Show(faceGlow[i], has);
+                Show(faceLabel[i], has);
+                if (!has || faceMesh[i] == null) continue;
+                peakFaceW = Mathf.Max(peakFaceW, (float)w);
+                float t = Mathf.Clamp01((float)w / peakFaceW);
+                faceShown[i] = Mathf.MoveTowards(faceShown[i], t, Time.deltaTime * 1.5f);
+                float k = faceShown[i];
+                Color c = Color.Lerp(new Color(0.15f, 0.3f, 0.75f, 0.18f), new Color(1f, 0.7f, 0.2f, 0.6f), k);
+                var cs = faceMesh[i].colors;
+                if (cs.Length == 4 && cs[0] != c)
+                {
+                    cs[0] = cs[1] = cs[2] = cs[3] = c;
+                    faceMesh[i].colors = cs;
+                }
+                if (faceText[i] != null)
+                {
+                    string txt = PowerInfo.FaceNames[i] + " " + w.ToString("0.0", inv) + " W";
+                    if (faceText[i].text != txt) faceText[i].text = txt;
+                    faceText[i].color = w > 0.05 ? new Color(1f, 0.85f, 0.5f) : new Color(0.6f, 0.68f, 0.8f);
+                }
+            }
+        }
+
+        static string StringLine(string name, bool enabled, double v, double a)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (!enabled) return "STRING " + name + " OFF";
+            if (double.IsNaN(v)) return "string " + name + " on";
+            return "string " + name + " " + v.ToString("0.0", inv) + " V " + (double.IsNaN(a) ? "" : a.ToString("0.00", inv) + " A");
         }
 
         static void Show(GameObject g, bool on)

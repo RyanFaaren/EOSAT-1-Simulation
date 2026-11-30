@@ -556,6 +556,15 @@ namespace Eosat1
             app.Say(pathVisible ? "Orbit path shown: bright = ahead, dim = behind, violet = in Earth's shadow" : "Orbit path hidden");
         }
 
+        public void ToggleFacePower()
+        {
+            CubeSatModel.FacePowerView = !CubeSatModel.FacePowerView;
+            bool cube = satelliteView != null && satelliteView.CubeSat != null;
+            app.Say(!CubeSatModel.FacePowerView ? "Power per face hidden (Shift + P)"
+                    : cube ? "Power per face: each face glows with what its cells make; strings and load shedding under the battery (needs the power channel)"
+                           : "Power per face needs the 6U CubeSat model (main menu settings) and the power channel");
+        }
+
         public void TogglePanelAxes()
         {
             if (!ready) return;
@@ -659,8 +668,10 @@ namespace Eosat1
             bool keys = !HudStyle.ModalActive;   // the help card is open: keys wait
             if (keys && InputShim.Down(KeyCode.Z)) ToggleOverview();
             if (keys && InputShim.Down(KeyCode.C) && !InputShim.Held(KeyCode.LeftShift) && !InputShim.Held(KeyCode.RightShift)) CycleSatCamera();   // Shift + C: real imagery (EarthImagery)
-            if (keys && InputShim.Down(KeyCode.O)) TogglePath();
-            if (keys && InputShim.Down(KeyCode.P)) TogglePanelAxes();
+            if (keys && InputShim.Down(KeyCode.O) && !InputShim.Held(KeyCode.LeftShift) && !InputShim.Held(KeyCode.RightShift)) TogglePath();   // Shift + O: ImagingStrip
+            bool shiftHeld = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
+            if (keys && InputShim.Down(KeyCode.P) && !shiftHeld) TogglePanelAxes();
+            if (keys && InputShim.Down(KeyCode.P) && shiftHeld) ToggleFacePower();
             if (keys && InputShim.Down(KeyCode.I)) CycleBands();
             if (keys && display != SatCameraDisplay.Off)
             {
