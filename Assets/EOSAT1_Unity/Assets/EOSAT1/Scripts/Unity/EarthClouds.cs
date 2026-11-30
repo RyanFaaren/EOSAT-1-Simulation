@@ -79,7 +79,7 @@ namespace Eosat1
         void Update()
         {
             if (app == null) return;
-            if (!HudStyle.ModalActive && !InputShim.Ctrl && InputShim.Down(KeyCode.X)) Toggle();
+            if (!HudStyle.ModalActive && !InputShim.Ctrl && !VrKeyFlight.KeysTaken && InputShim.Down(KeyCode.X)) Toggle();   // flying with the keys: X levels out
 
             Transform earth = app.space != null ? app.space.earth : null;
             if (earth == null) return;

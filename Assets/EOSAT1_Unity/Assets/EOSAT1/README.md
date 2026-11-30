@@ -28,9 +28,10 @@ the solar-panel end (see *The dish antenna* below).
 
 > The C# is checked outside Unity, not inside Unity itself: most of it was compiled against
 > stand-ins for Unity's API, and the wrist info pad, the quieter jetpack, the new settings, the
-> laptop controls during VR, the new VR menu pages, the wrist camera and the dish antenna were
-> checked by hand only (the dish's shape and folding also in `Tools/preview_model.py`). If the Console
-> shows an error, paste it to me.
+> laptop controls during VR, the new VR menu pages, the wrist camera, the dish antenna, and the
+> keyboard flight with the restyled laptop in the headset were checked by hand only (the dish's
+> shape and folding also in `Tools/preview_model.py`). If the Console shows an error, paste it
+> to me.
 
 **Updating from an earlier version:** copy the new files over the old ones, then use
 **EOSAT-1 > Reset Materials and Rebuild** (it makes the new spacecraft materials and
@@ -80,7 +81,9 @@ Everything can be done with the mouse:
   line, body axes, camera line.
 - **Rest the mouse on any button** and a sentence explains what it does.
 - **F1** (or the *All controls* button) opens a help card with every key. It opens by itself
-  the first time the simulation runs on a computer.
+  the first time the simulation runs on a computer. While it is open it has the screen to
+  itself: the rest is dimmed, the other panels (Views, status, speed bar, messages) step aside,
+  and keys and clicks wait. Click anywhere, F1 or Esc closes it.
 - **Tab** hides or shows the control bar, **H** the status panel.
 
 | Key | Does |
@@ -175,6 +178,47 @@ Walk around the spacecraft for real, or fly with the **jetpack**.
   blocked). A line of text shows your height against the satellite. The numbers are on the
   `VrJetpack` component.
 - **Messages.** What each command did is shown low in front of you for a few seconds.
+
+### Laptop mode: the headset with its controllers off (`K`)
+
+`K` (or the main menu's Settings) puts the controllers down, so whoever wears the headset runs
+everything from the laptop. The mouse pointer follows your gaze: right-click opens the VR menu on
+the laptop's screen, look at a button and left-click it.
+
+- **The laptop in the headset (`J`).** Lay a controller flat against each side of the laptop,
+  level with the `A S D F` row, and press `J`: a drawing of the laptop (a Legion 7 16") lies
+  exactly over the real one, in the VR menu's style (a see-through navy deck and lid with cyan
+  rims, every key labelled). The keys the simulation uses are cyan, the flight keys amber, and
+  any key you press glows white, so you can find the keys without taking the headset off.
+  `Ctrl` + arrows (`Ctrl` + `Shift` + `↑` / `↓` for height, `Ctrl` + `[` `]` to turn) fine-tune
+  it, `Ctrl` + `J` runs a five-key test that corrects it, `Shift` + `J` hides it.
+- **Its screens.** The satellite camera's picture (`C`) goes on the laptop's screen, the VR menu
+  opens over it, and the status panel stands beside it in a second screen's frame. Either side
+  of the picture the screen shows the flight keys, and where you are: height and distance
+  against the satellite, tilt and roll, and a horizon like an aircraft's.
+- **Flying with the keys.** You stay seated at the laptop and fly around the spacecraft; the
+  drawn laptop and its screens come with you, so the real keys never leave your fingers.
+
+  | Key | Does |
+  |---|---|
+  | `W` / `S` | forward / back |
+  | `A` / `D` | slide left / right |
+  | `E` / `Q` | up / down |
+  | `←` / `→` | turn left / right |
+  | `↑` / `↓` | tilt up / down |
+  | `Shift` + `←` / `→` | roll left / right |
+  | `X` | level out: undo the tilt and the roll, keep the heading |
+  | `Enter` | flight keys on / off |
+
+  Forward is the way you face at the laptop, and it tilts and rolls with you, so you can fly
+  any way round the spacecraft, along and around all three axes. Moves and turns speed up and
+  slow down smoothly, inside the jetpack's flight zone (its grid, puffs and height line too).
+  While the flight keys are on, `S` and `←` / `→` fly instead of pointing the panels at the Sun
+  and skipping a minute: the VR menu's *Satellite* and *Time* pages still do both, and `Enter`
+  gives the keys back. `V` / `F` still jump to the viewpoints. When the controllers come back on
+  you level out by yourself, as the sticks fly upright. The speeds are on `VrKeyFlight`.
+- **Without a headset.** `F9` (or `` ` ``) previews the headset's view on the laptop: the mouse
+  looks around and the same keys fly, handy for trying it out.
 
 You start about 3 m behind and to the left of the spacecraft, facing it. It floats with
 its centre at 1.45 m, so you look slightly down at the cameras' side and up at the top.
@@ -431,6 +475,8 @@ EOSAT1/
                     CubeSatModel (the course's 6U CubeSat option), InfoPanel, DesktopControls,
                     DesktopHud (control bar, tooltips, help card),
                     VrRig, VrHands (space gloves), VrMenu (headset menu and messages), VrJetpack,
+                    VrKeyFlight (flying with the laptop's keys), LaptopMarker (the laptop drawn
+                    in the headset, and its screen), VrPreview (the headset's view on the laptop),
                     VrWristPad (the info pad on the left wrist), VrWristCamera (the satellite
                     camera on the right wrist), SpeedSlider,
                     ViewDirector (satellite camera, whole Earth, panel axes, buttons), OrbitPathView,

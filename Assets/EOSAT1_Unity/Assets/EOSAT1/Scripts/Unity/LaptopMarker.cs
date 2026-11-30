@@ -20,11 +20,18 @@
 //
 // With the headset controllers switched off (K), the headset's screens appear on this laptop
 // instead of on your hands: the satellite camera on its screen, the VR menu (right-click) over
-// it, and the status panel standing beside it on the left, like a second monitor.
+// it, and the status panel standing beside it on the left, like a second monitor. And you fly
+// with its keys (VrKeyFlight): W A S D, E / Q up and down, arrows turn and tilt, Shift + arrows
+// roll, X levels out, Enter switches the flight keys on and off.
 //
-// What you see: the outline of the laptop (deck, touchpad, screen) and its keyboard drawn flat on
-// the deck, every key labelled, the keys the simulation uses lit up in cyan. Any key you press
-// glows white on the drawing while you hold it, so you can tell where your fingers are. It hangs on the
+// What you see: the laptop in the VR menu's style, a see-through navy deck and lid with glowing
+// cyan rims, and its keyboard drawn on the deck as rounded keys, every one labelled, the keys
+// the simulation uses lit up in cyan and the flight keys in amber while they fly you. Any key
+// you press glows white on the drawing while you hold it, so you can tell where your fingers
+// are. Its screen shows the flight keys on a card on the left, where you are on a card on the
+// right (height and distance against the satellite, tilt and roll, and a horizon like an
+// aircraft's), and the mission's name in the middle until the satellite camera's picture goes
+// there. The status panel beside it gets a second screen's frame and foot. It all hangs on the
 // headset's tracking space (the room), not on the virtual world, so it stays on the real laptop
 // however you fly, turn or jump between viewpoints. Remembered between runs (menu room and
 // simulation alike). If you recentre the headset (hold the Meta button), press J again.
@@ -76,6 +83,22 @@ namespace Eosat1
 
         /// <summary>Usable size of the laptop's display, metres (a Legion 7 16": 16:10, about 34.5 x 21.5 cm).</summary>
         public static readonly Vector2 DisplaySize = new Vector2(0.345f, 0.215f);
+
+        /// <summary>
+        /// The way you face when you sit at the laptop, in the headset's tracking space (the room):
+        /// straight ahead in the headset preview, the laptop's own heading once it is set (J).
+        /// False while it isn't known. VrKeyFlight flies you along it.
+        /// </summary>
+        public bool TryGetFacing(out Quaternion facing)
+        {
+            if (VrPreview.Active)
+            {
+                facing = Quaternion.identity;
+                return true;
+            }
+            facing = Quaternion.Euler(0f, poseYaw, 0f);
+            return hasPose;
+        }
 
         void OnEnable()
         {
@@ -379,6 +402,7 @@ namespace Eosat1
             if (marker == null) Build();
             if (marker == null) return;
             ClearGlow();
+            LightFlyKeys(false);   // the test's flashing key against the plain keys
             testing = true;
             testIndex = 0;
             testTargets.Clear();
@@ -618,10 +642,7 @@ namespace Eosat1
                 marker.localPosition = posePosition;
                 marker.localRotation = Quaternion.Euler(0f, poseYaw, 0f);
             }
-            // a slow, gentle pulse on the outline so it reads as a guide, not part of the space scene
-            Color c = color * (0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 2f));
-            c.a = 1f;
-            SetColor(mat, c);
+            UpdateLook();
         }
 
         // ------------------------------------------------------------------ the Legion 7 keyboard
@@ -649,7 +670,8 @@ namespace Eosat1
         };
 
         // the keys that do something in the simulation (the number pad's + and - change the speed too)
-        const string Used = " Esc F1 ` Home E 1 2 3 4 5 6 7 - = Bksp Tab R T U I O P [ ] S F G H J K L Z X C V B N M , . Shift Ctrl Space ← → ↑ ↓ + − ";
+        // (Enter switches the headset's flight keys; they light up in amber while they fly, see FlyLabels)
+        const string Used = " Esc F1 ` Home E 1 2 3 4 5 6 7 - = Bksp Tab R T U I O P [ ] S F G H J K L Z X C V B N M , . Shift Ctrl Space Enter ← → ↑ ↓ + − ";
 
         struct KeyCap
         {
@@ -711,61 +733,138 @@ namespace Eosat1
         }
 
         // ------------------------------------------------------------------ building it
+        // The look is the VR menu's: see-through navy panels with glowing cyan rims (EOSAT1/UiPanel)
+        // and its text (EOSAT1/HudText). Each layer sits one step of the transparent queue above
+        // the one it lies on, all after the space scene's glows and floor grid (up to
+        // Transparent+5) and before the headset's own screens, menu and status panel
+        // (Transparent+10 and up), so the satellite camera's picture, the VR menu and the status
+        // panel always come out on top of the laptop, and nothing far away is drawn over it.
+        const int QueueBody = 3006, QueueInset = 3007, QueueKeys = 3008, QueueTop = 3009;
+        // the status panel's spot beside the laptop, raised from the lid's middle so its top is
+        // level with the lid's and the speed bar under it clears the desk
+        const float SideRaise = 0.045f;
+        const float HorizonRadius = 0.024f, HorizonThickness = 0.0011f;
+
+        // the keys that fly you while the flight keys are on (VrKeyFlight), lit amber
+        static readonly string[] FlyLabels = { "W", "A", "S", "D", "E", "Q", "X", "Enter", "←", "→", "↑", "↓", "Shift" };
+        static readonly Color FlyLabel = new Color(1f, 0.94f, 0.8f, 1f);
+
+        Shader unlit, panelShader;
+        Font font;
+        Material textMat;
+        bool fontHooked;
+        readonly List<Material> owned = new List<Material>();   // made here, destroyed with it
+        Material baseMat, lidMat, flyKeyMat, horizonMat;
+        MaterialPropertyBlock keyBlock;
+        readonly List<Renderer> flyKeys = new List<Renderer>();
+        readonly Dictionary<Renderer, Material> normalMaterial = new Dictionary<Renderer, Material>();
+        readonly Dictionary<Renderer, TextMesh> labelOf = new Dictionary<Renderer, TextMesh>();
+        readonly Dictionary<Renderer, Color> labelColour = new Dictionary<Renderer, Color>();
+        bool flyKeysLit;
+        Transform display, horizon;
+        Vector3 horizonCentre;
+        GameObject splash, sideScreen, sideFoot;
+        TextMesh modeText, keysState, keysNote, flightLabels, flightValues, flightNote;
+        float nextScreenText;
+
         void Build()
         {
             Shader sh = Shader.Find("EOSAT1/UnlitColor");
             if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
             if (sh == null) sh = Shader.Find("Unlit/Color");
-            if (sh == null) return;
-            mat = new Material(sh) { name = "EOSAT1 Laptop Marker (runtime)" };
-            var lit = new Material(sh) { name = "EOSAT1 Laptop Key (used)" };
-            var dim = new Material(sh) { name = "EOSAT1 Laptop Key" };
-            SetColor(lit, new Color(0.05f, 0.35f, 0.42f, 1f));
-            SetColor(dim, new Color(0.08f, 0.09f, 0.11f, 1f));
-            keyMats = new[] { lit, dim };
+            panelShader = Shader.Find("EOSAT1/UiPanel");
+            if (sh == null && panelShader == null) return;
+            unlit = sh;
 
-            Font f = null;
-            try { f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); }
+            font = null;
+            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); }
             catch (System.Exception) { }
-            if (f == null)
+            if (font == null)
             {
-                try { f = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
+                try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
                 catch (System.Exception) { }
             }
+            Shader textShader = Shader.Find("EOSAT1/HudText");
+            if (font != null && textShader != null)
+            {
+                textMat = Own(new Material(textShader), "Text");
+                textMat.renderQueue = QueueTop;
+                if (font.material != null) textMat.SetTexture("_MainTex", font.material.mainTexture);
+                Font.textureRebuilt += OnFontRebuilt;
+                fontHooked = true;
+            }
+            else if (font != null) textMat = font.material;
+            keyBlock = new MaterialPropertyBlock();
 
             marker = new GameObject("Real Laptop Marker (Legion 7)").transform;
             marker.SetParent(Room, false);
             float w = laptopSize.x, d = laptopSize.y, h = laptopSize.z, t = 0.005f;
+            Quaternion flat = Quaternion.Euler(90f, 0f, 0f);   // lying on the deck, seen from above
 
             // the keyboard's back edge, and the hinge a little behind it
             float keysBack = 3.1f * Pitch;
             float back = keysBack + 0.028f;
             float keysFront = -2.5f * Pitch;
-            Rect3(marker, new Vector3(0f, -0.004f, back - d * 0.5f), w, d, t);   // the base
             // the touchpad: centred under the space bar
             float spaceX = (-TotalKeys * 0.5f + 4.25f + 2.625f) * Pitch;
             float padDepth = 0.075f;
-            Rect3(marker, new Vector3(spaceX, -0.004f, keysFront - 0.018f - padDepth * 0.5f), 0.12f, padDepth, t * 0.6f);
+            if (panelShader != null)
+            {
+                // the deck: a see-through navy slab with a glowing rim, the keys sunk in a darker well
+                baseMat = PanelMat("Base", new Color(0.035f, 0.075f, 0.13f, 0.86f), new Color(0.02f, 0.045f, 0.08f, 0.86f), color,
+                                   0.0035f, 0.014f, w, d, QueueBody);
+                Plate("Base", marker, new Vector3(0f, -0.006f, back - d * 0.5f), flat, w, d, baseMat);
+                float wellW = TotalKeys * Pitch + 0.006f, wellD = keysBack - keysFront + 0.008f;
+                Plate("Keyboard Well", marker, new Vector3(0f, -0.004f, (keysBack + keysFront) * 0.5f), flat, wellW, wellD,
+                      PanelMat("Well", new Color(0.008f, 0.018f, 0.032f, 0.9f), new Color(0.008f, 0.018f, 0.032f, 0.9f),
+                               HudStyle.WithAlpha(color, 0.3f), 0.0012f, 0.005f, wellW, wellD, QueueInset));
+                Plate("Touchpad", marker, new Vector3(spaceX, -0.004f, keysFront - 0.018f - padDepth * 0.5f), flat, 0.12f, padDepth,
+                      PanelMat("Touchpad", new Color(0.05f, 0.1f, 0.17f, 0.85f), new Color(0.03f, 0.065f, 0.115f, 0.85f),
+                               HudStyle.WithAlpha(color, 0.6f), 0.0013f, 0.008f, 0.12f, padDepth, QueueInset));
+                Color hinge = HudStyle.WithAlpha(color, 0.35f);
+                Plate("Hinge", marker, new Vector3(0f, -0.004f, back - 0.006f), flat, w * 0.86f, 0.005f,
+                      PanelMat("Hinge", hinge, hinge, Color.clear, 0f, 0.0025f, w * 0.86f, 0.005f, QueueInset));
+            }
+            else
+            {
+                // no panel shader: the plain outline
+                mat = new Material(sh) { name = "EOSAT1 Laptop Marker (runtime)" };
+                Rect3(marker, new Vector3(0f, -0.004f, back - d * 0.5f), w, d, t);   // the base
+                Rect3(marker, new Vector3(spaceX, -0.004f, keysFront - 0.018f - padDepth * 0.5f), 0.12f, padDepth, t * 0.6f);
+            }
 
+            // the keys: rounded caps, the ones the simulation uses in cyan
+            if (panelShader != null)
+            {
+                keyMats = new[]
+                {
+                    KeyMat("Key (used)", new Color(0.06f, 0.34f, 0.43f, 0.96f), new Color(0.45f, 0.93f, 1f, 0.85f)),
+                    KeyMat("Key", new Color(0.085f, 0.1f, 0.13f, 0.93f), new Color(0.32f, 0.46f, 0.56f, 0.5f)),
+                };
+                flyKeyMat = KeyMat("Key (flight)", new Color(0.42f, 0.29f, 0.06f, 0.96f), new Color(1f, 0.82f, 0.4f, 1f));
+                pressMat = KeyMat("Key (pressed)", new Color(0.85f, 1f, 1f, 1f), Color.white);
+                flashMat = KeyMat("Key (test)", new Color(1f, 0.6f, 0.18f, 1f), new Color(1f, 0.9f, 0.6f, 1f));
+            }
+            else
+            {
+                keyMats = new[] { Plain("Key (used)", new Color(0.05f, 0.35f, 0.42f, 1f)), Plain("Key", new Color(0.08f, 0.09f, 0.11f, 1f)) };
+                flyKeyMat = Plain("Key (flight)", new Color(0.45f, 0.32f, 0.08f, 1f));
+                pressMat = Plain("Key (pressed)", new Color(0.85f, 1f, 1f, 1f));
+                flashMat = Plain("Key (test)", new Color(1f, 0.72f, 0.2f, 1f));
+            }
             var kb = new GameObject("Keyboard").transform;
             kb.SetParent(marker, false);
-            foreach (KeyCap k in Layout()) Key(kb, f, k);
-
-            pressMat = new Material(sh) { name = "EOSAT1 Laptop Key (pressed)" };
-            SetColor(pressMat, new Color(0.85f, 1f, 1f, 1f));
+            foreach (KeyCap k in Layout()) Key(kb, k);
             BuildPressTargets();
+            foreach (KeyValuePair<KeyCap, Renderer> q in quadsInOrder)
+                if (!q.Key.Pad && System.Array.IndexOf(FlyLabels, q.Key.Label) >= 0) flyKeys.Add(q.Value);
 
-            flashMat = new Material(sh) { name = "EOSAT1 Laptop Key (test)" };
-            SetColor(flashMat, new Color(1f, 0.72f, 0.2f, 1f));
             var tt = new GameObject("Keyboard Test Text");
             tt.transform.SetParent(marker, false);
             tt.transform.localPosition = new Vector3(0f, 0.035f, keysBack + 0.012f);   // upright, just behind the top row
             testText = tt.AddComponent<TextMesh>();
-            if (f != null)
-            {
-                testText.font = f;
-                tt.GetComponent<MeshRenderer>().sharedMaterial = f.material;
-            }
+            if (font != null) testText.font = font;
+            if (textMat != null) tt.GetComponent<MeshRenderer>().sharedMaterial = textMat;
             testText.fontSize = 48;
             testText.characterSize = 0.0024f;
             testText.anchor = TextAnchor.LowerCenter;
@@ -778,58 +877,257 @@ namespace Eosat1
             screen.SetParent(marker, false);
             screen.localPosition = new Vector3(0f, 0f, back);
             screen.localRotation = Quaternion.Euler(-75f, 0f, 0f);
-            Rect3(screen, new Vector3(0f, 0f, h * 0.5f), w, h, t);
+            // turned to face you: forward = into the screen, up = up the lid
+            Quaternion facing = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+            if (panelShader != null)
+            {
+                var lid = new GameObject("Lid").transform;
+                lid.SetParent(screen, false);
+                lid.localPosition = new Vector3(0f, 0.0015f, h * 0.5f);
+                lid.localRotation = facing;
+                lidMat = PanelMat("Lid", new Color(0.035f, 0.065f, 0.115f, 0.95f), new Color(0.018f, 0.035f, 0.065f, 0.95f), color,
+                                  0.003f, 0.012f, w, h, QueueBody);
+                Plate("Bezel", lid, Vector3.zero, Quaternion.identity, w, h, lidMat);
+                Color lens = new Color(0.01f, 0.02f, 0.03f, 1f);
+                Plate("Webcam", lid, new Vector3(0f, h * 0.5f - 0.0065f, -0.0003f), Quaternion.identity, 0.004f, 0.004f,
+                      PanelMat("Webcam", lens, lens, HudStyle.WithAlpha(color, 0.7f), 0.0006f, 0.002f, 0.004f, 0.004f, QueueInset));
+            }
+            else Rect3(screen, new Vector3(0f, 0f, h * 0.5f), w, h, t);
 
             // where the headset's screens go when the controllers are off: on the laptop's screen,
-            // and beside it on the left; turned to face you (forward = into the screen, up = up the lid)
-            Quaternion facing = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+            // and beside it on the left
             screenAnchor = new GameObject("Screen Anchor").transform;
             screenAnchor.SetParent(screen, false);
             screenAnchor.localPosition = new Vector3(0f, 0.004f, h * 0.5f);
             screenAnchor.localRotation = facing;
             sideAnchor = new GameObject("Side Anchor").transform;
             sideAnchor.SetParent(screen, false);
-            sideAnchor.localPosition = new Vector3(-(w * 0.5f + 0.2f), 0.004f, h * 0.5f);
+            sideAnchor.localPosition = new Vector3(-(w * 0.5f + 0.2f), 0.004f, h * 0.5f + SideRaise);
             sideAnchor.localRotation = facing;
+            if (panelShader != null)
+            {
+                BuildDisplay();
+                BuildSideScreen();
+            }
+            // never in the satellite camera's own picture (which this laptop's screen shows)
+            foreach (Transform part in marker.GetComponentsInChildren<Transform>(true))
+                part.gameObject.layer = ViewDirector.HiddenFromSatCameraLayer;
 
             marker.gameObject.SetActive(false);
         }
 
-        void Key(Transform parent, Font f, KeyCap k)
+        /// <summary>
+        /// The laptop's screen: dark glass, a card of the flight keys on the left and one of where
+        /// you are on the right (with a horizon, as in an aircraft), either side of where the
+        /// satellite camera's square picture goes, and the mission's name in the middle while that
+        /// picture isn't on. Hidden while the VR menu covers the screen. Seen along +Z (the anchor's
+        /// forward points into the screen), x to the right, y up the lid.
+        /// </summary>
+        void BuildDisplay()
+        {
+            float dw = DisplaySize.x, dh = DisplaySize.y;
+            display = MenuKit.Group("Display", screenAnchor, Vector3.zero);
+            Plate("Glass", display, new Vector3(0f, 0f, 0.0015f), Quaternion.identity, dw, dh,
+                  PanelMat("Glass", new Color(0.03f, 0.07f, 0.13f, 0.97f), new Color(0.01f, 0.022f, 0.045f, 0.97f),
+                           HudStyle.WithAlpha(HudStyle.Accent, 0.4f), 0.0012f, 0.005f, dw, dh, QueueInset));
+
+            // two cards, beside the camera's picture (a square as tall as the screen)
+            float cardW = 0.069f, cardH = dh - 0.012f, cardX = dw * 0.5f - 0.005f - cardW * 0.5f;
+            Color cardTop = new Color(0.05f, 0.11f, 0.19f, 0.92f), cardBottom = new Color(0.025f, 0.055f, 0.1f, 0.92f);
+            Color rim = HudStyle.WithAlpha(HudStyle.Accent, 0.5f);
+            Plate("Keys Card", display, new Vector3(-cardX, 0f, 0.001f), Quaternion.identity, cardW, cardH,
+                  PanelMat("Card", cardTop, cardBottom, rim, 0.001f, 0.005f, cardW, cardH, QueueKeys));
+            Plate("Flight Card", display, new Vector3(cardX, 0f, 0.001f), Quaternion.identity, cardW, cardH,
+                  PanelMat("Card", cardTop, cardBottom, rim, 0.001f, 0.005f, cardW, cardH, QueueKeys));
+            if (textMat == null || font == null) return;
+
+            const float z = 0.0005f;
+            float top = cardH * 0.5f - 0.011f;
+
+            // left: the flight keys
+            float left = -cardX - cardW * 0.5f + 0.0045f, right = -cardX + cardW * 0.5f - 0.0045f;
+            Words("Keys Title", display, new Vector3(left, top, z), MenuKit.Spaced("KEYS"), 0.0085f, HudStyle.Accent, TextAnchor.MiddleLeft);
+            keysState = Words("Keys State", display, new Vector3(right, top, z), "", 0.0065f, HudStyle.TextBright, TextAnchor.MiddleRight);
+            Rule(display, new Vector3(-cardX, top - 0.0085f, z), cardW - 0.009f);
+            TextMesh keys = Words("Keys", display, new Vector3(left, top - 0.015f, z),
+                                  "W  S\nA  D\nE  Q\n←  →\n↑  ↓\nShift\nX\nEnter", 0.006f, HudStyle.Amber, TextAnchor.UpperLeft);
+            keys.lineSpacing = 2.2f;
+            TextMesh actions = Words("Key Actions", display, new Vector3(left + 0.0165f, top - 0.015f, z),
+                                     "forward / back\nleft / right\nup / down\nturn\ntilt\n+ ← →  roll\nlevel out\nkeys on / off", 0.006f,
+                                     HudStyle.TextBright, TextAnchor.UpperLeft);
+            actions.lineSpacing = 2.2f;
+            keysNote = Words("Keys Note", display, new Vector3(left, -cardH * 0.5f + 0.024f, z), "", 0.0046f, HudStyle.TextDim, TextAnchor.UpperLeft);
+            keysNote.lineSpacing = 1.3f;
+
+            // right: where you are, with a horizon
+            float fl = cardX - cardW * 0.5f + 0.0045f, fr = cardX + cardW * 0.5f - 0.0045f;
+            Words("Flight Title", display, new Vector3(fl, top, z), MenuKit.Spaced("FLIGHT"), 0.0085f, HudStyle.Accent, TextAnchor.MiddleLeft);
+            Rule(display, new Vector3(cardX, top - 0.0085f, z), cardW - 0.009f);
+            horizonCentre = new Vector3(cardX, top - 0.0145f - HorizonRadius, z);
+            float ring = HorizonRadius * 2f;
+            Plate("Horizon Ring", display, horizonCentre, Quaternion.identity, ring, ring,
+                  PanelMat("Horizon Ring", Color.clear, Color.clear, HudStyle.WithAlpha(HudStyle.Accent, 0.75f), 0.0011f, HorizonRadius, ring, ring, QueueTop));
+            Color line = new Color(0.6f, 0.95f, 1f, 1f);
+            horizonMat = PanelMat("Horizon", line, line, Color.clear, 0f, HorizonThickness * 0.5f, ring, HorizonThickness, QueueTop);
+            horizon = Plate("Horizon", display, horizonCentre, Quaternion.identity, ring, HorizonThickness, horizonMat).transform;
+            if (unlit != null)
+            {
+                // you: a small amber mark in the middle, drawn solid so it stays on top of the horizon
+                Material you = Plain("You", HudStyle.Amber);
+                Plate("You Left", display, horizonCentre + new Vector3(-0.0085f, 0f, -0.0003f), Quaternion.identity, 0.008f, 0.0013f, you);
+                Plate("You Right", display, horizonCentre + new Vector3(0.0085f, 0f, -0.0003f), Quaternion.identity, 0.008f, 0.0013f, you);
+                Plate("You Dot", display, horizonCentre + new Vector3(0f, 0f, -0.0003f), Quaternion.identity, 0.0018f, 0.0018f, you);
+            }
+            float rows = horizonCentre.y - HorizonRadius - 0.008f;
+            flightLabels = Words("Flight Labels", display, new Vector3(fl, rows, z), "", 0.0058f, HudStyle.TextDim, TextAnchor.UpperLeft);
+            flightLabels.lineSpacing = 2f;
+            flightValues = Words("Flight Values", display, new Vector3(fr, rows, z), "", 0.0058f, HudStyle.TextBright, TextAnchor.UpperRight);
+            flightValues.lineSpacing = 2f;
+            flightNote = Words("Flight Note", display, new Vector3(cardX, -cardH * 0.5f + 0.011f, z), "", 0.0052f, HudStyle.TextDim, TextAnchor.MiddleCenter);
+
+            // the middle, while the satellite camera's picture isn't on the screen
+            Transform s = MenuKit.Group("Splash", display, Vector3.zero);
+            splash = s.gameObject;
+            Words("Mission", s, new Vector3(0f, 0.04f, z), MenuKit.Spaced("EOS SAT-1"), 0.0155f, HudStyle.Accent, TextAnchor.MiddleCenter);
+            modeText = Words("Mode", s, new Vector3(0f, 0.021f, z), "", 0.0062f, HudStyle.TextDim, TextAnchor.MiddleCenter);
+            Rule(s, new Vector3(0f, 0.009f, z), 0.1f);
+            if (rig == null || rig.app == null) return;   // the main menu room: none of these keys there
+            TextMesh hintKeys = Words("Hint Keys", s, new Vector3(-0.016f, -0.003f, z), "C\nright-click\nV  /  F\nJ", 0.0058f,
+                                      HudStyle.Amber, TextAnchor.UpperRight);
+            hintKeys.lineSpacing = 1.9f;
+            TextMesh hints = Words("Hints", s, new Vector3(-0.008f, -0.003f, z),
+                                   "satellite camera here\nVR menu\nviewpoints\nmark the laptop again", 0.0058f, HudStyle.TextBright, TextAnchor.UpperLeft);
+            hints.lineSpacing = 1.9f;
+        }
+
+        /// <summary>
+        /// A second screen's bezel round the status panel (and the speed bar under it) when they
+        /// stand beside the laptop, and its foot on the desk. Shown only while the panel is there.
+        /// </summary>
+        void BuildSideScreen()
+        {
+            const float bw = 0.372f, top = 0.083f, bottom = -0.1685f;   // the 34 x 14 cm panel, and the bar 11.5 cm under it
+            float bh = top - bottom;
+            sideScreen = new GameObject("Second Screen");
+            sideScreen.transform.SetParent(sideAnchor, false);
+            Plate("Bezel", sideScreen.transform, new Vector3(0f, (top + bottom) * 0.5f, 0.004f), Quaternion.identity, bw, bh,
+                  PanelMat("Second Screen", new Color(0.03f, 0.06f, 0.105f, 0.94f), new Color(0.015f, 0.03f, 0.06f, 0.94f),
+                           HudStyle.WithAlpha(color, 0.75f), 0.0025f, 0.01f, bw, bh, QueueBody));
+            sideScreen.SetActive(false);
+            Vector3 under = marker.InverseTransformPoint(sideAnchor.TransformPoint(new Vector3(0f, bottom, 0.004f)));
+            sideFoot = Plate("Second Screen Foot", marker, new Vector3(under.x, -0.006f, under.z + 0.01f), Quaternion.Euler(90f, 0f, 0f), 0.15f, 0.07f,
+                             PanelMat("Second Screen Foot", new Color(0.03f, 0.06f, 0.105f, 0.9f), new Color(0.02f, 0.04f, 0.075f, 0.9f),
+                                      HudStyle.WithAlpha(color, 0.45f), 0.0015f, 0.01f, 0.15f, 0.07f, QueueBody)).gameObject;
+            sideFoot.SetActive(false);
+        }
+
+        void Key(Transform parent, KeyCap k)
         {
             Quaternion flat = Quaternion.Euler(90f, 0f, 0f);   // lying on the deck, readable from above
             var pos = new Vector3(k.X, 0f, k.Z);
-            GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            q.name = "Key " + k.Label;
-            Destroy(q.GetComponent<Collider>());
-            q.transform.SetParent(parent, false);
-            q.transform.localPosition = pos;
-            q.transform.localRotation = flat;
-            q.transform.localScale = new Vector3(k.Width, k.Depth, 1f);
-            Renderer r = q.GetComponent<Renderer>();
-            r.sharedMaterial = keyMats[k.Used ? 0 : 1];
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            r.receiveShadows = false;
+            MeshRenderer r = MenuKit.MeshObject("Key " + k.Label, parent, MenuKit.Quad, keyMats[k.Used ? 0 : 1], pos, new Vector3(k.Width, k.Depth, 1f));
+            r.transform.localRotation = flat;
+            if (panelShader != null)
+            {
+                // one material for every key: each cap's own width-to-depth goes in its property block
+                r.GetPropertyBlock(keyBlock);
+                keyBlock.SetFloat("_Aspect", k.Width / Mathf.Max(1e-4f, k.Depth));
+                r.SetPropertyBlock(keyBlock);
+            }
             if (!k.Pad && !keyQuads.ContainsKey(k.Label)) keyQuads[k.Label] = r;
             quadsInOrder.Add(new KeyValuePair<KeyCap, Renderer>(k, r));
             restMaterial[r] = r.sharedMaterial;
+            normalMaterial[r] = r.sharedMaterial;
 
             var g = new GameObject("Label");
             g.transform.SetParent(parent, false);
             g.transform.localPosition = pos + new Vector3(0f, 0.001f, 0f);
             g.transform.localRotation = flat;
             var tm = g.AddComponent<TextMesh>();
-            if (f != null)
-            {
-                tm.font = f;
-                g.GetComponent<MeshRenderer>().sharedMaterial = f.material;
-            }
+            var lr = g.GetComponent<MeshRenderer>();
+            if (font != null) tm.font = font;
+            if (textMat != null) lr.sharedMaterial = textMat;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
             tm.text = k.Label;
             tm.fontSize = 48;
             tm.characterSize = k.Label.Length > 2 ? 0.001f : 0.0018f;
             tm.anchor = TextAnchor.MiddleCenter;
             tm.alignment = TextAlignment.Center;
-            tm.color = k.Used ? new Color(0.75f, 1f, 1f, 1f) : new Color(0.45f, 0.5f, 0.55f, 1f);
+            tm.color = k.Used ? new Color(0.78f, 1f, 1f, 1f) : new Color(0.52f, 0.58f, 0.64f, 1f);
+            labelOf[r] = tm;
+            labelColour[r] = tm.color;
+        }
+
+        // ------------------------------------------------------------------ building blocks
+        /// <summary>
+        /// A material for one flat panel w x h metres (EOSAT1/UiPanel): its fill fading from 'top'
+        /// to 'bottom', a rim 'border' metres wide, corners rounded 'radius' metres, in render
+        /// queue 'queue'. A plain colour where the panel shader is missing.
+        /// </summary>
+        Material PanelMat(string name, Color top, Color bottom, Color rim, float border, float radius, float w, float h, int queue)
+        {
+            if (panelShader == null) return Plain(name, top);
+            var m = new Material(panelShader);
+            float hh = Mathf.Max(h, 1e-4f);
+            m.SetColor("_Color", top);
+            m.SetColor("_Color2", bottom);
+            m.SetColor("_BorderColor", rim);
+            m.SetFloat("_Border", border / hh);
+            m.SetFloat("_Radius", radius / hh);
+            m.SetFloat("_Aspect", w / hh);
+            m.renderQueue = queue;
+            return Own(m, name);
+        }
+
+        /// <summary>A key cap's material: rounded, with a thin rim (each cap sets its own width-to-depth).</summary>
+        Material KeyMat(string name, Color fill, Color rim)
+        {
+            var bottom = new Color(fill.r * 0.8f, fill.g * 0.8f, fill.b * 0.8f, fill.a);
+            return PanelMat(name, fill, bottom, rim, 0.0014f, 0.0034f, 0.0155f, 0.0155f, QueueKeys);
+        }
+
+        /// <summary>A solid colour (EOSAT1/UnlitColor), drawn before everything see-through.</summary>
+        Material Plain(string name, Color c)
+        {
+            var m = new Material(unlit);
+            SetColor(m, c);
+            return Own(m, name);
+        }
+
+        Material Own(Material m, string name)
+        {
+            m.name = "EOSAT1 Laptop " + name + " (runtime)";
+            owned.Add(m);
+            return m;
+        }
+
+        /// <summary>A flat panel, w x h metres, in the XY plane of 'parent' turned by 'rot' (seen from -Z).</summary>
+        static MeshRenderer Plate(string name, Transform parent, Vector3 pos, Quaternion rot, float w, float h, Material m)
+        {
+            MeshRenderer r = MenuKit.MeshObject(name, parent, MenuKit.Quad, m, pos, new Vector3(w, h, 1f));
+            r.transform.localRotation = rot;
+            return r;
+        }
+
+        /// <summary>A thin divider line.</summary>
+        void Rule(Transform parent, Vector3 pos, float width)
+        {
+            Color c = HudStyle.WithAlpha(HudStyle.Accent, 0.35f);
+            Plate("Rule", parent, pos, Quaternion.identity, width, 0.0006f, PanelMat("Rule", c, c, Color.clear, 0f, 0f, width, 0.0006f, QueueTop));
+        }
+
+        /// <summary>Text on the laptop's screen (read along +Z), ordered by render queue like the rest of the laptop.</summary>
+        TextMesh Words(string name, Transform parent, Vector3 pos, string text, float lineHeight, Color c, TextAnchor anchor)
+        {
+            TextMesh tm = MenuKit.Text(name, parent, pos, text, lineHeight, c, anchor, font, textMat);
+            tm.GetComponent<MeshRenderer>().sortingOrder = 0;
+            return tm;
+        }
+
+        void OnFontRebuilt(Font f)
+        {
+            if (f == font && fontHooked && textMat != null && f.material != null) textMat.SetTexture("_MainTex", f.material.mainTexture);
         }
 
         static void SetColor(Material m, Color c)
@@ -862,12 +1160,142 @@ namespace Eosat1
             r.receiveShadows = false;
         }
 
+        // ------------------------------------------------------------------ keeping it up to date
+        void UpdateLook()
+        {
+            // a slow, gentle pulse on the rims, so it reads as a guide, not part of the space scene
+            Color c = color * (0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 2f));
+            c.a = 1f;
+            if (panelShader != null)
+            {
+                if (baseMat != null) baseMat.SetColor("_BorderColor", c);
+                if (lidMat != null) lidMat.SetColor("_BorderColor", c);
+            }
+            if (mat != null) SetColor(mat, c);
+
+            bool fly = VrKeyFlight.KeysTaken && !testing;
+            if (fly != flyKeysLit) LightFlyKeys(fly);
+
+            if (sideScreen != null)
+            {
+                InfoPanel info = rig.infoPanel;
+                bool panel = info != null && info.worldPanel != null && info.worldPanel.activeInHierarchy && info.worldPanel.transform.parent == sideAnchor;
+                if (sideScreen.activeSelf != panel) sideScreen.SetActive(panel);
+                if (sideFoot != null && sideFoot.activeSelf != panel) sideFoot.SetActive(panel);
+            }
+
+            if (display == null) return;
+            // controllers off, the VR menu opens over the screen: it has the screen to itself
+            VrMenu menu = rig.Menu;
+            bool menuHere = menu != null && menu.IsOpen && !VrPreview.ControllersInUse;
+            if (display.gameObject.activeSelf == menuHere) display.gameObject.SetActive(!menuHere);
+            if (menuHere) return;
+            ViewDirector v = rig.views;
+            bool pictureHere = v != null && v.display == SatCameraDisplay.Inset && !VrPreview.ControllersInUse;
+            if (splash != null && splash.activeSelf == pictureHere) splash.SetActive(!pictureHere);
+            UpdateHorizon();
+            if (Time.unscaledTime >= nextScreenText)
+            {
+                nextScreenText = Time.unscaledTime + 0.1f;
+                UpdateScreenText();
+            }
+        }
+
+        /// <summary>The flight keys turn amber on the drawn keyboard while they fly you (and back).</summary>
+        void LightFlyKeys(bool on)
+        {
+            flyKeysLit = on;
+            foreach (Renderer r in flyKeys)
+            {
+                Material normal;
+                if (r == null || !normalMaterial.TryGetValue(r, out normal)) continue;
+                Material rest = on && flyKeyMat != null ? flyKeyMat : normal;
+                restMaterial[r] = rest;
+                if (!glowUntil.ContainsKey(r) && r != flashing) r.sharedMaterial = rest;
+                TextMesh label;
+                Color was;
+                if (labelOf.TryGetValue(r, out label) && label != null && labelColour.TryGetValue(r, out was)) label.color = on ? FlyLabel : was;
+            }
+        }
+
+        /// <summary>
+        /// The horizon on the flight card: it turns as you roll (the world's up, seen on the
+        /// screen, which rolls with you) and slides down as you tilt up, like an aircraft's.
+        /// </summary>
+        void UpdateHorizon()
+        {
+            if (horizon == null || horizonMat == null) return;
+            VrKeyFlight flight = VrKeyFlight.Current;
+            float tilt = flight != null ? flight.Tilt : 0f;
+            Vector3 up = screenAnchor.InverseTransformDirection(Vector3.up);
+            var up2 = new Vector2(up.x, up.y);
+            if (up2.sqrMagnitude < 1e-6f) up2 = Vector2.up;
+            up2.Normalize();
+            float offset = Mathf.Clamp(-tilt / 90f, -1f, 1f) * HorizonRadius * 0.85f;
+            float length = 2f * Mathf.Sqrt(Mathf.Max(0f, HorizonRadius * HorizonRadius - offset * offset)) - 0.003f;
+            length = Mathf.Max(length, 0.002f);
+            horizon.localPosition = horizonCentre + new Vector3(up2.x, up2.y, 0f) * offset;
+            horizon.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(-up2.x, up2.y) * Mathf.Rad2Deg);   // across 'up'
+            horizon.localScale = new Vector3(length, HorizonThickness, 1f);
+            horizonMat.SetFloat("_Aspect", length / HorizonThickness);
+        }
+
+        void UpdateScreenText()
+        {
+            VrKeyFlight flight = VrKeyFlight.Current;
+            bool laptopMode = !VrPreview.ControllersInUse;
+            bool on = flight != null && flight.On;
+            if (modeText != null) SetText(modeText, MenuKit.Spaced(laptopMode ? "LAPTOP MODE" : "CONTROLLERS ON"));
+            if (flight == null)
+            {
+                // the main menu room: no flying there
+                if (keysState != null) SetText(keysState, "");
+                if (keysNote != null) SetText(keysNote, "These keys fly you\nin the simulation.");
+                if (flightNote != null) SetText(flightNote, "in the simulation");
+                return;
+            }
+            if (keysState != null)
+                SetText(keysState, !laptopMode ? "<color=" + HudStyle.DimHex + ">STICKS</color>"
+                                   : on ? "<color=" + HudStyle.GoodHex + ">ON</color>"
+                                        : "<color=" + HudStyle.WarnHex + ">OFF</color>");
+            if (keysNote != null)
+                SetText(keysNote, !laptopMode ? "Controllers on: the\nsticks fly. K hands\nflying to these keys."
+                                  : on ? "S and ← → fly too.\nThe VR menu points\nat the Sun and skips."
+                                       : "Keys off: S and ← →\ndo their usual jobs.\nEnter flies again.");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (flightLabels != null) SetText(flightLabels, (flight.Above >= 0f ? "above" : "below") + " satellite\nfrom satellite\ntilt\nroll");
+            if (flightValues != null)
+                SetText(flightValues, Mathf.Abs(flight.Above).ToString("0.0", inv) + " m\n" + flight.Distance.ToString("0.0", inv) + " m\n" +
+                                      Degrees(flight.Tilt, "up", "down") + "\n" + Degrees(flight.Roll, "left", "right"));
+            if (flightNote != null)
+            {
+                bool tilted = Mathf.Abs(flight.Tilt) >= 2f || Mathf.Abs(flight.Roll) >= 2f;
+                string note = flight.Levelling ? "<color=" + HudStyle.AccentHex + ">levelling out</color>"
+                            : flight.UpsideDown ? "<color=" + HudStyle.WarnHex + ">upside down · X levels</color>"
+                            : tilted ? "<color=" + HudStyle.WarnHex + ">X  levels you out</color>"
+                            : "<color=" + HudStyle.GoodHex + ">level</color>";
+                SetText(flightNote, note);
+            }
+        }
+
+        static void SetText(TextMesh tm, string s)
+        {
+            if (tm.text != s) tm.text = s;
+        }
+
+        static string Degrees(float deg, string plus, string minus)
+        {
+            float a = Mathf.Round(Mathf.Abs(deg));
+            if (a < 1f) return "level";
+            return a.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "° " + (deg > 0f ? plus : minus);
+        }
+
         void OnDestroy()
         {
+            if (fontHooked) Font.textureRebuilt -= OnFontRebuilt;
             if (mat != null) Destroy(mat);
-            if (keyMats != null) foreach (Material m in keyMats) if (m != null) Destroy(m);
-            if (flashMat != null) Destroy(flashMat);
-            if (pressMat != null) Destroy(pressMat);
+            foreach (Material m in owned) if (m != null) Destroy(m);
+            owned.Clear();
         }
     }
 }

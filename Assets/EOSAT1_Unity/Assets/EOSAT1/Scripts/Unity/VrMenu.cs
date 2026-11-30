@@ -72,6 +72,7 @@ namespace Eosat1
         readonly List<MenuButton> speedButtons = new List<MenuButton>();
         Transform speedMarker;
         TextMesh footer, commandNote;
+        GameObject controllerHelp, keyHelp;   // the Controls page: the controllers, or the laptop's keys (controllers off)
         Transform laser, reticle;
         MenuButton hovered;
         bool built, open, everOpened, useRight = true;
@@ -265,29 +266,56 @@ namespace Eosat1
         void BuildControlsPage(Transform p)
         {
             const float h = 0.021f, spacing = 1.25f;
+            // the controllers (while they are in use)
+            Transform c = MenuKit.Group("Controllers", p, Vector3.zero);
+            controllerHelp = c.gameObject;
             // left hand
-            Label("Left Heading", p, new Vector3(-0.42f, 0.13f, 0f), "LEFT HAND", 0.024f, accent, TextAnchor.MiddleLeft);
-            TextMesh lk = Label("Left Keys", p, new Vector3(-0.42f, 0.108f, 0f),
+            Label("Left Heading", c, new Vector3(-0.42f, 0.13f, 0f), "LEFT HAND", 0.024f, accent, TextAnchor.MiddleLeft);
+            TextMesh lk = Label("Left Keys", c, new Vector3(-0.42f, 0.108f, 0f),
                                 "Stick\nStick click\nX\nY\nTrigger\nGrip\nMENU", h, Color.white, TextAnchor.UpperLeft);
             lk.lineSpacing = spacing;
-            TextMesh la = Label("Left Actions", p, new Vector3(-0.29f, 0.108f, 0f),
+            TextMesh la = Label("Left Actions", c, new Vector3(-0.29f, 0.108f, 0f),
                                 "fly: forwards, back, sideways\norbit path on / off\ninfo pad on / off\nnext speed, 0.5x to 300x\ncamera line on / off\npause / play\nopen / close this menu",
                                 h, ActionText, TextAnchor.UpperLeft);
             la.lineSpacing = spacing;
             // right hand
-            Label("Right Heading", p, new Vector3(0.04f, 0.13f, 0f), "RIGHT HAND", 0.024f, accent, TextAnchor.MiddleLeft);
-            TextMesh rk = Label("Right Keys", p, new Vector3(0.04f, 0.108f, 0f),
+            Label("Right Heading", c, new Vector3(0.04f, 0.13f, 0f), "RIGHT HAND", 0.024f, accent, TextAnchor.MiddleLeft);
+            TextMesh rk = Label("Right Keys", c, new Vector3(0.04f, 0.108f, 0f),
                                 "Stick ← →\nStick ↑ ↓\nStick click\nA\nB\nTrigger\nGrip", h, Color.white, TextAnchor.UpperLeft);
             rk.lineSpacing = spacing;
-            TextMesh ra = Label("Right Actions", p, new Vector3(0.175f, 0.108f, 0f),
+            TextMesh ra = Label("Right Actions", c, new Vector3(0.175f, 0.108f, 0f),
                                 "turn left / right\njetpack up / down\nsatellite camera on / off\nopen next solar panel\nopen the antenna\nbody axes on / off\nwhole Earth view",
                                 h, ActionText, TextAnchor.UpperLeft);
             ra.lineSpacing = spacing;
-            Label("Tip", p, new Vector3(0f, -0.128f, 0f),
+            Label("Tip", c, new Vector3(0f, -0.128f, 0f),
                   "Look at your wrists like a watch: left = info pad, right = satellite camera (once it is on).\n" +
                   "Walk around for real, or fly with the jetpack: up to 6 m from the satellite, and above and below it.\n" +
                   "A and B also free a jam.  The other pages have a button for everything the computer can do.",
                   0.0165f, TextDim, TextAnchor.MiddleCenter);
+
+            // the laptop's keys (controllers off, K): flying with VrKeyFlight
+            Transform k = MenuKit.Group("Laptop Keys", p, Vector3.zero);
+            keyHelp = k.gameObject;
+            Label("Move Heading", k, new Vector3(-0.42f, 0.13f, 0f), "MOVE  (laptop keys)", 0.024f, accent, TextAnchor.MiddleLeft);
+            TextMesh mk = Label("Move Keys", k, new Vector3(-0.42f, 0.108f, 0f), "W  S\nA  D\nE  Q\nX\nEnter", h, Color.white, TextAnchor.UpperLeft);
+            mk.lineSpacing = spacing;
+            TextMesh ma = Label("Move Actions", k, new Vector3(-0.29f, 0.108f, 0f),
+                                "forward / back\nslide left / right\nup / down\nlevel out (undo tilt and roll)\nflight keys on / off",
+                                h, ActionText, TextAnchor.UpperLeft);
+            ma.lineSpacing = spacing;
+            Label("Turn Heading", k, new Vector3(0.04f, 0.13f, 0f), "TURN", 0.024f, accent, TextAnchor.MiddleLeft);
+            TextMesh tk = Label("Turn Keys", k, new Vector3(0.04f, 0.108f, 0f), "← →\n↑ ↓\nShift + ← →\nV  /  F\nright-click", h, Color.white, TextAnchor.UpperLeft);
+            tk.lineSpacing = spacing;
+            TextMesh ta = Label("Turn Actions", k, new Vector3(0.2f, 0.108f, 0f),
+                                "turn left / right\ntilt up / down\nroll left / right\nviewpoints\nopen / close this menu",
+                                h, ActionText, TextAnchor.UpperLeft);
+            ta.lineSpacing = spacing;
+            Label("Keys Tip", k, new Vector3(0f, -0.128f, 0f),
+                  "Controllers off (K): look at a button and left-click it.  Forward is the way you face at the laptop.\n" +
+                  "While the flight keys are on, S and ← → fly: the Satellite and Time pages point at the Sun and skip.\n" +
+                  "The laptop drawn in the headset comes with you, with these keys lit amber on it.",
+                  0.0165f, TextDim, TextAnchor.MiddleCenter);
+            keyHelp.SetActive(false);
         }
 
         MenuButton Command(Transform p, int col, int row, string label, SandboxCommand cmd)
@@ -666,6 +694,10 @@ namespace Eosat1
         {
             DisplayState s = app.State;
             ViewDirector v = rig.views;
+            // the Controls page explains whatever you are holding: the controllers, or the laptop's keys
+            bool keysHelp = LookToPoint;
+            if (controllerHelp != null && controllerHelp.activeSelf == keysHelp) controllerHelp.SetActive(!keysHelp);
+            if (keyHelp != null && keyHelp.activeSelf != keysHelp) keyHelp.SetActive(keysHelp);
             bool canCommand = app.CanCommand, canTime = app.CanControlTime;
             for (int i = 0; i < commandButtons.Count; i++) commandButtons[i].Enabled = canCommand;
             for (int i = 0; i < timeButtons.Count; i++) timeButtons[i].Enabled = canTime;

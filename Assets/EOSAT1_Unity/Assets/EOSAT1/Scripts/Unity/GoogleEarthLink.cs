@@ -72,7 +72,7 @@ namespace Eosat1
                 Refresh();
             }
 
-            if (HudStyle.ModalActive || InputShim.Ctrl || !InputShim.Down(KeyCode.E)) return;
+            if (HudStyle.ModalActive || InputShim.Ctrl || VrKeyFlight.KeysTaken || !InputShim.Down(KeyCode.E)) return;   // flying with the keys: E goes up
             bool shift = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
             if (shift) OpenWeb();
             else OpenEarthPro();

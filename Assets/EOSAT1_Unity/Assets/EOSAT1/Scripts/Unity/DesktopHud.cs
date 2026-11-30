@@ -38,6 +38,13 @@ namespace Eosat1
 
         public bool HelpOpen { get { return helpOpen; } }
 
+        /// <summary>
+        /// The help card ("How to use the simulation") is open. It then has the screen to itself:
+        /// the other panels (Views, status, speed bar, messages) are not drawn and keys and clicks
+        /// wait, so nothing covers it.
+        /// </summary>
+        public static bool ManualOpen { get; private set; }
+
         const string SeenKey = "eosat1.hud.helpSeen";
         const float Margin = 12f;
 
@@ -99,6 +106,12 @@ namespace Eosat1
                 PlayerPrefs.SetInt(SeenKey, 1);
                 PlayerPrefs.Save();
             }
+            ManualOpen = helpOpen;
+        }
+
+        void OnDisable()
+        {
+            ManualOpen = false;
         }
 
         bool BarVisible { get { return infoPanel == null || infoPanel.showHelp; } }
@@ -357,6 +370,7 @@ namespace Eosat1
         public void ToggleHelp()
         {
             helpOpen = !helpOpen;
+            ManualOpen = helpOpen;
         }
 
         void LeaveToMenu()
@@ -411,8 +425,10 @@ namespace Eosat1
                     if (hit >= 0) helpPage = hit;
                     else helpOpen = false;
                 }
+                ManualOpen = helpOpen;
                 return;
             }
+            ManualOpen = false;
             if (HudStyle.ModalActive) return;   // the click that closed the card is not for a button
 
             if (InputShim.Down(KeyCode.Tab) && infoPanel != null)
@@ -595,12 +611,22 @@ namespace Eosat1
         // ------------------------------------------------------------------ drawing
         void OnGUI()
         {
+            // in front of every other panel. Set on every pass, not only when painting: Unity sorts
+            // the panels by the depth each one set last, and one left unset counts as 0
+            GUI.depth = -20;
             if (!built) return;   // on the laptop's screen with or without a headset in use
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
             if (Event.current.type != EventType.Repaint) return;
-            GUI.depth = -20;   // in front of the other panels: the help card covers them
             HudStyle.Ensure();
             float u = HudStyle.Unit;
+
+            if (helpOpen)
+            {
+                // the help card alone: the rest of the screen dimmed, every other panel put away
+                DrawHelp(u);
+                return;
+            }
+
             Vector2 mouse = HudStyle.Mouse();
             float above = Screen.height - Margin;
 
@@ -616,7 +642,7 @@ namespace Eosat1
                 Matrix4x4 old = GUI.matrix;
                 GUI.matrix = Matrix4x4.TRS(new Vector3(pivot.x * (1f - scale), pivot.y * (1f - scale), 0f), Quaternion.identity,
                                            new Vector3(scale, scale, 1f));
-                Vector2 m = helpOpen ? new Vector2(-1e6f, -1e6f) : ToBar(mouse);
+                Vector2 m = ToBar(mouse);
                 for (int i = 0; i < PageNames.Length; i++)
                 {
                     bool hover = tabRect[i].Contains(m);
@@ -645,11 +671,6 @@ namespace Eosat1
 
             TopOfControls = above;
 
-            if (helpOpen)
-            {
-                DrawHelp(u);
-                return;
-            }
             Rect anchor;
             string tip;
             if (HudStyle.TryGetTip(out anchor, out tip)) DrawTip(u, anchor, tip);
@@ -795,13 +816,22 @@ namespace Eosat1
                         "Left click", "press what you look at",
                         "Right click", "open / close the VR menu",
                         "C  (twice)", "the camera fills your view" },
+                new[] { "FLY WITH THE KEYS (CONTROLLERS OFF)", "0",
+                        "W A S D", "forward, back, sideways",
+                        "E    Q", "up / down",
+                        "← →  ↑ ↓", "turn / tilt",
+                        "Shift ← →", "roll",
+                        "X", "level out",
+                        "Enter", "flight keys on / off",
+                        "", "while flying, E and X fly: clouds and",
+                        "", "Google Earth are on the control bar" },
                 new[] { "THE DRAWN LAPTOP", "1",
                         "J", "place it (controllers on its sides)",
                         "Shift+J", "hide / show it",
                         "Ctrl+arrows", "nudge it into place",
                         "Ctrl+J", "typing test to check it lines up" },
                 new[] { "WITHOUT A HEADSET", "1",
-                        "F9  or  `", "preview what the headset sees" },
+                        "F9  or  `", "preview what the headset sees (the keys fly there too)" },
             },
         };
         int helpPage;
@@ -809,7 +839,7 @@ namespace Eosat1
 
         void DrawHelp(float u)
         {
-            HudStyle.Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0.01f, 0.03f, 0.72f));
+            HudStyle.Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0.01f, 0.03f, 0.8f));
 
             float cardPad = Mathf.Round(u * 1.6f);
             float keyW = Mathf.Round(u * 7.2f), textW = Mathf.Round(u * 17f), colGap = Mathf.Round(u * 2f);
