@@ -3,13 +3,14 @@
 A VR view that puts you next to EOS SAT-1 (EOSAT-1), life size, with the Earth, Sun, Moon
 and stars where they really are. It turns the spacecraft exactly as the simulator says,
 lights it from the Sun's direction, dims it in Earth's shadow, and shows the solar panels
-and the antenna deploying (or jamming).
+and the folding dish antenna opening (or jamming).
 
 The spacecraft is the real EOS SAT-1 as far as public pictures and figures show it: the
 diamond-shaped body in gold foil, the two DragonEye cameras, the two solar panels on the
 rear faces, sun sensors, magnetometer booms, star cameras and the separation ring. It is
 built from one parts list, `Data/eosat1_model.json`, which the CAD assembly (next step)
-will reuse.
+will reuse. The course's deployable antenna is drawn as a folding dish on the top face, at
+the solar-panel end (see *The dish antenna* below).
 
 ## Quick start (about 10 minutes)
 
@@ -19,16 +20,16 @@ will reuse.
    (`Assets/EOSAT1` is simplest). Wait for Unity to compile.
 3. Menu **EOSAT-1 > Build Demo Scene**. This creates the materials, meshes and
    `EOSAT1/Scenes/EOSAT1_Demo.unity` next to the scripts, and opens it.
-4. Press **Play**. You are behind the satellite (the course's 6U CubeSat; Settings > Satellite
-   model shows EOS SAT-1), which is tumbling just after separation, with
+4. Press **Play**. You are behind EOS SAT-1 (Settings > Satellite model switches to the
+   course's 6U CubeSat), which is tumbling just after separation, with
    the Earth 500 km below. Press `=` a few times to speed time up and watch slide 23 play
-   out: antenna at 600 s, turn to face Earth at 900–1200 s, panels at 1300–1430 s, eclipse
+   out: dish antenna at 600 s, turn to face Earth at 900–1200 s, panels at 1300–1430 s, eclipse
    about 1980–4000 s, 25° roll to image at 4300–4800 s.
 
 > The C# is checked outside Unity, not inside Unity itself: most of it was compiled against
 > stand-ins for Unity's API, and the wrist info pad, the quieter jetpack, the new settings, the
-> laptop controls during VR, the new VR menu pages and the wrist camera were checked by hand
-> only. If the Console
+> laptop controls during VR, the new VR menu pages, the wrist camera and the dish antenna were
+> checked by hand only (the dish's shape and folding also in `Tools/preview_model.py`). If the Console
 > shows an error, paste it to me.
 
 **Updating from an earlier version:** copy the new files over the old ones, then use
@@ -51,8 +52,8 @@ back of a mission control room, facing three wall screens.
 
 **Settings** are remembered between runs and apply when you start from the menu: data source
 (Sandbox / Replay / Live link), time speed at start (1x / 10x / 60x), info panel and control
-hints shown or hidden, the headset's snap-turn angle, the satellite model (the course ICD's
-rectangular **6U CubeSat**, the default, or EOS SAT-1) and the jetpack sound (on / off). `eosat1_link.json`
+hints shown or hidden, the headset's snap-turn angle, the satellite model (**EOS SAT-1**, the
+default, or the course ICD's rectangular 6U CubeSat) and the jetpack sound (on / off). `eosat1_link.json`
 and the `-eosat...` command-line options still override them.
 
 The room is built by code when the scene starts (`Scripts/Unity/Menu`), so the scene holds
@@ -219,10 +220,9 @@ green, amber or red light and a one-word answer.
 
 ## The spacecraft model
 
-By default the course ICD's rectangular 6U CubeSat is drawn instead of this model
-(`CubeSatModel`, built at run time with these same materials, so it wears the same gold foil
-and solar cells); the EOS SAT-1 parts stay in the scene, hidden. Settings > Satellite model
-switches to EOS SAT-1.
+This model is drawn by default. Settings > Satellite model switches to the course ICD's
+rectangular 6U CubeSat (`CubeSatModel`, built at run time with these same materials, and the
+same dish on its zenith deck); the EOS SAT-1 parts then stay in the scene, hidden.
 
 | | |
 |---|---|
@@ -231,7 +231,7 @@ switches to EOS SAT-1.
 | Camera face (+Z, towards Earth) | two DragonEye imagers on the long diagonal, two small gold cups, two magnetometer booms |
 | Tips (±Y) | white fine sun sensors, front and back |
 | Rear faces | the two solar panels, stowed flat on the faces either side of the rear ridge (−X) |
-| Top (−Z) | separation ring, two star cameras, and the course's UHF antenna (see below) |
+| Top (−Z) | separation ring, two star cameras, and the folding dish antenna at the solar-panel end (see below) |
 
 Body axes follow the course: +X flight direction, +Y solar-wing axis (the long diagonal),
 +Z camera boresight. The positions and sizes on the camera face were measured on the
@@ -247,9 +247,11 @@ Analytics, eoPortal, Wikipedia, satcatalog).
   the course's "+Y = wing axis" expects). "Point at the Sun" (`S`) turns that array to the
   Sun and keeps the cameras as close to Earth as it allows. Stowed, the cells already
   catch about 78% of the light when the rear faces the Sun.
-- **The UHF antenna.** The course simulator has a deployable antenna that can jam, but the
-  real satellite shows none. Two tape elements on a small board sit on the top face so the
-  course's antenna states can be shown. Remove them from the parts list if not wanted.
+- **The antenna.** The course simulator has a deployable antenna that can jam, but the real
+  satellite shows none. It is drawn as a folding dish, as the client asked (see *The dish
+  antenna* below). The course's two UHF tape elements are still in the parts list and the
+  scene, hidden at run time; untick *Dish Antenna* on the spacecraft's `SatelliteView` to
+  see them again.
 
 **Changing the model.** Everything is in `Tools/eosat1_model.py`: run it to rewrite
 `Data/eosat1_model.json`, then **EOSAT-1 > Build Demo Scene** again (the scene is rebuilt
@@ -285,6 +287,34 @@ it, broken up by the foil's waves and wrinkles.
 
 Like all metal in space, a face that mirrors empty sky is dark and a face that mirrors the
 sunlit Earth is bright; in the Earth's shadow everything goes dark, as it should.
+
+### The dish antenna
+
+A 0.5 m solid parabolic dish after the client's reference picture (a folding dish on a
+gimbal): a centre strip and two side wings that fold up over it like a taco, on hinges along
+the strip's edges. Bronze ribs on the back, rows of rivets on the face where the ribs sit, a
+telescoping feed boom with a splash-plate feed at the focus (focal length 0.38 × the
+diameter), and a small gimbal (foot, turntable, yoke) under it. The face is painted white,
+as real space reflectors are: a shiny dish would focus the Sun onto its own feed.
+
+- *Where:* on the top face (−Z), at the solar-panel end, between the separation ring and the
+  rear ridge (gimbal at x = −340 mm), pointing away from the Earth when the cameras look
+  down. Stowed, dish and gimbal make a block about 0.5 × 0.2 × 0.3 m; open, it clears the
+  separation ring, the star cameras and the deployed solar panels.
+- *Opening:* the wings swing out over the first 70 % of the way, then the boom slides out to
+  the focus; folding runs backwards, so the boom is in before the wings close over it. The
+  sandbox's antenna jumps straight from stowed to deployed, so the dish takes 6 seconds
+  (real time) to unfold and you can watch it; a jump in time (scrubbing, Replay) snaps it.
+- *Jammed* (`4`): one wing and the boom open, the other wing sticks part-way and shakes, with
+  the red glow on it and **ANTENNA JAMMED** above the dish.
+- *Settings,* on the spacecraft's `SatelliteView` (Inspector): *Dish Antenna* on / off, the
+  mount point (body axes, metres), the diameter and the pedestal height. The dish itself
+  (`DishAntenna`, added at run time) has the seconds to open and the folded angle.
+- *Built by code* at run time (`Scripts/Unity/DishAntenna.cs`), so no scene rebuild is
+  needed. Its face picture is `Resources/EosatDishReflector.png`
+  (`python3 Tools/make_dish_texture.py`). `Tools/dish_model.py` builds the same shape in
+  Python: `python3 preview_model.py --view top-rear --antenna 0.4` draws it half open,
+  `--antenna 1 --jam` jammed, `--uhf` the old tape springs instead.
 
 **Moving parts** are driven by `DeployableJoint` components (hinge axis + angle, captured
 stowed pose) on the `Hinge …` objects under the spacecraft; `SatelliteView` moves them from

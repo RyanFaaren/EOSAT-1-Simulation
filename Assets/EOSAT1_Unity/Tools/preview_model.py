@@ -7,9 +7,12 @@ scene builder makes, so the model can be checked against reference pictures.
 
     python3 preview_model.py --out preview.png                      # 3/4 view, stowed
     python3 preview_model.py --deploy 1 --view rear --out rear.png  # panels folded out
-    python3 preview_model.py --match-photo photo.png --out cmp.png  # photo's viewpoint, side by side
+    python3 preview_model.py --view top-rear --antenna 0.4 --out dish.png    # the dish half open
+    python3 preview_model.py --antenna 1 --jam --out jam.png        # a jammed dish
 
-Views: front, rear, side, top, below, photo. Body frame: +X flight, +Y wing axis, +Z camera.
+Views: front, rear, side, top, below, top-rear, three-quarter. Body frame: +X flight, +Y wing
+axis, +Z camera. The antenna is drawn as the folding dish (dish_model.py, the same shape as
+DishAntenna.cs), as in Unity; --uhf draws the course's old UHF tape springs instead.
 """
 import argparse
 import json
@@ -22,6 +25,16 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, "..", "Assets", "EOSAT1", "Data", "eosat1_model.json")
 TEXDIR = os.path.join(HERE, "..", "Assets", "EOSAT1", "Textures")
+RESDIR = os.path.join(HERE, "..", "Assets", "EOSAT1", "Resources")
+
+# the dish on EOS SAT-1, as in SatelliteView.cs: gimbal on the top face (-Z) at the solar-panel
+# end (-X), metres in body axes; reflector diameter; top face to the reflector's middle
+DISH_MOUNT = (-0.34, 0.0, -0.4105)
+DISH_DIAMETER, DISH_PEDESTAL, DISH_FOOT = 0.5, 0.11, 0.14
+DISH_MATERIALS = {
+    "dish_front": {"color": [1, 1, 1], "metallic": 0.05, "smoothness": 0.45, "texture_path": os.path.join(RESDIR, "EosatDishReflector.png")},
+    "gimbal": {"color": [0.55, 0.57, 0.6], "metallic": 0.6, "smoothness": 0.5},
+}
 
 
 # ------------------------------------------------------------------ small vector helpers
@@ -164,12 +177,14 @@ def mesh_panel(p, m):
 BUILDERS = {"prism": mesh_prism, "lathe": mesh_lathe, "box": mesh_box, "cylinder": mesh_cylinder, "panel": mesh_panel}
 
 
-def build(model, deploy=0.0, antenna=0.0):
+def build(model, deploy=0.0, antenna=0.0, dish=True, jam=False):
     joints = {j["name"]: j for j in model["joints"]}
     tris = []
     for p in model["parts"]:
         m = Mesh()
         if p["type"] not in BUILDERS:
+            continue
+        if dish and p["name"].startswith("UHF"):
             continue
         BUILDERS[p["type"]](p, m)
         jt = joints.get(p.get("joint"))
@@ -179,7 +194,23 @@ def build(model, deploy=0.0, antenna=0.0):
             piv = np.array(jt["pivot"], float)
             m.tris = [((pp - piv) @ R.T + piv, nn @ R.T, uv, mat) for pp, nn, uv, mat in m.tris]
         tris += m.tris
+    if dish:
+        tris += dish_tris(antenna, 0.35 if jam else None)
     return tris
+
+
+def dish_tris(frac, jam_frac=None):
+    """The folding dish in body millimetres. Its own axes (x, y, z) sit on the spacecraft as
+    (-x, z, -y): the same place and turn as the Unity object (Unity's axes are mirrored)."""
+    import dish_model as dm
+    g = dm.DishGeom(DISH_DIAMETER, pedestal=DISH_PEDESTAL, base=DISH_FOOT)
+    mount = np.array(DISH_MOUNT, float) * 1000.0
+    M = np.array([[-1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]])
+    out = []
+    for P, N, UV, SZ, mat in dm.build(g, frac, jam_frac):
+        Pd = (np.array(P) + np.array([0, g.P, 0])) * 1000.0
+        out.append((Pd @ M.T + mount, np.array(N) @ M.T, np.array(UV), mat))
+    return out
 
 
 # ------------------------------------------------------------------ materials
@@ -190,7 +221,9 @@ class Mat:
         self.smooth = float(d.get("smoothness", 0.5))
         self.uv_scale = float(d.get("uv_scale", 1.0))      # texture tiling on top of the mesh UVs
         self.tex = self.mask = None
-        if d.get("texture"):
+        if d.get("texture_path"):
+            self.tex = np.asarray(Image.open(d["texture_path"]).convert("RGB"), np.float32) / 255.0
+        elif d.get("texture"):
             self.tex = np.asarray(Image.open(os.path.join(TEXDIR, d["texture"])).convert("RGB"), np.float32) / 255.0
         if d.get("mask"):
             self.mask = np.asarray(Image.open(os.path.join(TEXDIR, d["mask"])).convert("RGBA"), np.float32) / 255.0
@@ -286,6 +319,7 @@ VIEWS = {   # eye direction (from the spacecraft), up vector
     "top": ((-0.2, 0.15, -1.0), (1, 0, 0)),
     "below": ((0.35, -0.45, 1.0), (-1, 0, 0)),
     "three-quarter": ((-0.75, -0.8, 0.55), (0, 0, -1)),
+    "top-rear": ((-0.85, -0.55, -0.75), (0, 0, -1)),
 }
 
 
@@ -295,6 +329,8 @@ def main():
     ap.add_argument("--view", default="three-quarter", choices=sorted(VIEWS))
     ap.add_argument("--deploy", type=float, default=0.0, help="solar panel fraction 0..1")
     ap.add_argument("--antenna", type=float, default=0.0, help="antenna fraction 0..1")
+    ap.add_argument("--jam", action="store_true", help="the antenna is jammed: one wing of the dish sticks part-way")
+    ap.add_argument("--uhf", action="store_true", help="draw the course's old UHF tape springs instead of the dish")
     ap.add_argument("--size", default="900x620")
     ap.add_argument("--distance", type=float, default=4200.0, help="mm")
     ap.add_argument("--fov", type=float, default=35.0)
@@ -302,13 +338,14 @@ def main():
     a = ap.parse_args()
     model = json.load(open(a.model))
     mats = {k: Mat(v) for k, v in model["materials"].items()}
+    mats.update({k: Mat(v) for k, v in DISH_MATERIALS.items()})
     W, H = [int(v) for v in a.size.split("x")]
     f = W / 2 / math.tan(math.radians(a.fov / 2))
     K = np.array([[f, 0, W / 2], [0, f, H / 2], [0, 0, 1]])
     d, up = VIEWS[a.view]
     eye = nrm(d) * a.distance
     Rm, t = look_at(eye, np.zeros(3), np.array(up, float))
-    tris = build(model, a.deploy, a.antenna)
+    tris = build(model, a.deploy, a.antenna, dish=not a.uhf, jam=a.jam)
     light = nrm(np.array(d) * 0.4 + np.array([-0.3, 0.6, -0.2]))
     img = render(tris, mats, K, Rm, t, (W, H), light)
     Image.fromarray((img * 255).astype(np.uint8)).save(a.out)
