@@ -1,7 +1,7 @@
 // EOSAT-1 VR - screenshots for showing the project off.
 //
-//   F12           one picture of what is on screen now, without the panels and buttons
-//   Ctrl + F12    the same, with the panels and buttons (the "interface" look)
+//   F12           hide every on-screen panel and button (the clean view, for the Snipping Tool,
+//                 Win + Shift + S); F12 again brings them back. The panels' clicks are off too.
 //   Shift + F12   the SHOWCASE SET: about 20 pictures taken one after another by themselves -
 //                 the satellite from several angles, with its axes and lines, power per face,
 //                 the whole Earth, the satellite in eclipse, the satellite camera in colour,
@@ -9,7 +9,7 @@
 //                 with each page of the control bar. Hands off the keys while it runs (about a
 //                 minute); Esc stops it. Everything is put back the way it was afterwards.
 //
-// Pictures are taken at twice the window's size (a 1080p window gives 4K pictures), as PNG, in
+// The showcase set's pictures are taken at twice the window's size (a 1080p window gives 4K pictures), as PNG, in
 // a "Screenshots" folder next to the project's Assets folder (in a build: the app's data
 // folder), one sub-folder per showcase run. The folder opens when a set is done.
 // Best taken without the headset on (the laptop's own camera has the nicest angles), in
@@ -34,8 +34,11 @@ namespace Eosat1
         [Tooltip("Seconds to wait for the satellite camera's real photos to load.")]
         public float photoLoadSeconds = 4f;
 
-        /// <summary>True while a picture without the panels is being taken: the on-screen panels draw nothing.</summary>
-        public static bool HideUi { get; private set; }
+        /// <summary>True while the on-screen panels are hidden (F12, or a showcase picture): they draw nothing.</summary>
+        public static bool HideUi { get { return clean || shooting; } }
+        /// <summary>The clean view (F12) is on.</summary>
+        public static bool Clean { get { return clean; } }
+        static bool clean, shooting;
         /// <summary>True while the showcase set runs.</summary>
         public static bool Running { get; private set; }
 
@@ -68,8 +71,16 @@ namespace Eosat1
 
         void OnDisable()
         {
-            HideUi = false;
+            clean = false;
+            shooting = false;
             Running = false;
+        }
+
+        /// <summary>F12 and the control bar's button: hide or bring back every on-screen panel.</summary>
+        public void ToggleClean()
+        {
+            clean = !clean;
+            if (!clean && app != null) app.Say("Panels back (F12 hides them again)");
         }
 
         static string RootFolder()
@@ -91,42 +102,21 @@ namespace Eosat1
             if (!InputShim.Down(KeyCode.F12)) return;
             bool shift = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
             if (shift) StartCoroutine(Showcase());
-            else StartCoroutine(Single(!InputShim.Ctrl));
-        }
-
-        /// <summary>The control bar's Screenshot button: one picture without the panels.</summary>
-        public void TakeOne()
-        {
-            if (!Running) StartCoroutine(Single(true));
-        }
-
-        // ------------------------------------------------------------------ one picture
-        IEnumerator Single(bool hidePanels)
-        {
-            folder = RootFolder();
-            string file = Path.Combine(folder, "EOSAT-1 " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss") + ".png");
-            HideUi = hidePanels;
-            yield return null;   // one frame drawn without the panels
-            ScreenCapture.CaptureScreenshot(file, superSize);
-            yield return null;
-            yield return null;   // the file is written at the end of a frame
-            HideUi = false;
-            app.Say("Screenshot saved: " + file);
-            Debug.Log("EOSAT-1: screenshot " + file);
+            else ToggleClean();
         }
 
         IEnumerator Shot(string name, bool hidePanels)
         {
             if (stop) yield break;
             shotCount++;
-            HideUi = hidePanels;
+            shooting = hidePanels;
             yield return null;
             yield return null;
             string file = Path.Combine(folder, shotCount.ToString("00") + " " + name + ".png");
             ScreenCapture.CaptureScreenshot(file, superSize);
             yield return null;
             yield return null;
-            HideUi = false;
+            shooting = false;
         }
 
         IEnumerator Wait(float seconds)
@@ -151,6 +141,8 @@ namespace Eosat1
             shotCount = 0;
             stop = false;
             Running = true;
+            bool cleanWas = clean;
+            clean = false;   // the interface shots need the panels
             app.Say("Showcase: taking about 20 pictures, hands off for a minute (Esc stops)");
             yield return Wait(1.5f);
 
@@ -289,7 +281,7 @@ namespace Eosat1
             finally
             {
                 // put everything back
-                HideUi = false;
+                shooting = false;
                 if (jumped > 0 && app.ActiveFeed == FeedKind.Sandbox) app.JumpSeconds(-jumped);
                 if (views.Overview != overviewWas) views.ToggleOverview();
                 views.display = camWas;
@@ -301,6 +293,7 @@ namespace Eosat1
                 if (app.infoPanel != null) app.infoPanel.showHelp = barWas;
                 if (app.paused != wasPaused && app.CanControlTime) app.TogglePause();
                 desk.SetViewIndex(0);
+                clean = cleanWas;
                 Running = false;
             }
 

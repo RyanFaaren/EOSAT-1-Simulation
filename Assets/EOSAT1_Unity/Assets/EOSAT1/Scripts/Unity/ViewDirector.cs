@@ -1003,6 +1003,7 @@ namespace Eosat1
             if (!ready) return;   // on the laptop's screen with or without a headset in use
             if (VrPreview.Active) return;   // headset preview (F9 / `): only what the headset shows, like in VR
             if (DesktopHud.ManualOpen) return;   // the help card has the screen to itself
+            if (PhotoMode.Clean && display != SatCameraDisplay.Full) return;   // F12: no panels (the full-screen camera stays, bare)
             if (Event.current.type != EventType.Repaint) return;
             HudStyle.Ensure();
             LayoutButtons();
@@ -1024,7 +1025,7 @@ namespace Eosat1
                 GUI.DrawTexture(r, Shown, ScaleMode.StretchToFill, false);
                 if (full)
                 {
-                    DrawViewfinder(r, u);
+                    if (!PhotoMode.Clean) DrawViewfinder(r, u);
                     return;   // the picture alone: no buttons over it (C closes it)
                 }
                 HudStyle.Frame(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), HudStyle.WithAlpha(HudStyle.Accent, 0.85f), 2f);

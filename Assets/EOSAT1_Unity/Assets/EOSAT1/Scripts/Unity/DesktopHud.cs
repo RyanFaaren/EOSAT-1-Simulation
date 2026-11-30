@@ -333,8 +333,8 @@ namespace Eosat1
                              delegate { app.CycleFeed(); });
             source.AltLabel = "Live link";
             source.Text = delegate { return app.ActiveFeed == FeedKind.Tcp ? "Live link" : app.ActiveFeed == FeedKind.Replay ? "Replay" : "Sandbox"; };
-            Add(more, "Screenshot", "F12", "Save a picture of the screen without the panels (Ctrl+F12 with them). Shift+F12 takes a whole showcase set by itself: angles, axes, the whole Earth, eclipse, the camera's bands, the interface.",
-                delegate { PhotoMode pm = Find<PhotoMode>(); if (pm != null) pm.TakeOne(); });
+            Add(more, "Hide panels", "F12", "Hide every panel and button for a clean picture (use the Snipping Tool, Win + Shift + S). F12 brings them back. Shift+F12 takes a whole showcase set of pictures by itself.",
+                delegate { PhotoMode pm = Find<PhotoMode>(); if (pm != null) pm.ToggleClean(); });
             Add(more, "All controls", "F1", "Open the help card: every key and what it does, page by page.", delegate { ToggleHelp(); });
             Add(more, "Main menu", "Esc", "Leave the simulation and go back to the mission control room.", delegate { LeaveToMenu(); });
         }
@@ -448,7 +448,7 @@ namespace Eosat1
             }
 
             // the rectangles are the ones the last drawn frame laid out
-            if (BarVisible && !ViewDirector.CleanCameraScreen && InputShim.MouseDown(0))
+            if (BarVisible && !ViewDirector.CleanCameraScreen && !PhotoMode.HideUi && InputShim.MouseDown(0))
             {
                 Vector2 m = ToBar(HudStyle.Mouse());
                 for (int i = 0; i < PageNames.Length; i++)
@@ -793,7 +793,7 @@ namespace Eosat1
                         "[    ]", "zoom out / in (real view: 29.9°)",
                         "I", "bands: colour / infrared / NDVI",
                         "Shift+C", "real satellite photos on / off",
-                        "F12", "screenshot (Shift+F12: showcase set)",
+                        "F12", "hide all panels (for a snip); again: back",
                         "B", "camera line and footprint" },
                 new[] { "ON THE EARTH", "1",
                         "X", "clouds",
