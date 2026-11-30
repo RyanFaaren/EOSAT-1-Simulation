@@ -14,7 +14,8 @@ Shader "EOSAT1/Clouds"
         _Scale ("Size of the weather systems (smaller = bigger)", Range(1, 16)) = 7
         _Detail ("Raggedness", Range(0.3, 0.8)) = 0.58
         _Swirl ("Swirl", Range(0, 2)) = 1.2
-        _Drift ("Drift speed", Range(0, 0.05)) = 0.004
+        _DriftAngle ("Drift so far (set from simulation time)", Float) = 0
+        _Evolve ("Change so far (set from simulation time)", Float) = 0
         _MaxOctaves ("Most detail", Range(3, 10)) = 9
         _Exposure ("Brightness", Range(0.2, 2)) = 1.0
         _NightLevel ("How much city light shows through at night", Range(0, 1)) = 0.6
@@ -34,7 +35,7 @@ Shader "EOSAT1/Clouds"
             #pragma target 3.5
             #include "UnityCG.cginc"
 
-            float _Coverage, _Softness, _Opacity, _Scale, _Detail, _Swirl, _Drift, _MaxOctaves, _Exposure, _NightLevel;
+            float _Coverage, _Softness, _Opacity, _Scale, _Detail, _Swirl, _DriftAngle, _Evolve, _MaxOctaves, _Exposure, _NightLevel;
             float4 _EOSAT_SunDir;
 
             struct appdata
@@ -105,11 +106,11 @@ Shader "EOSAT1/Clouds"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 d = normalize(i.dir);
 
-                // slow drift: turn the pattern about the poles, and let it change a little
-                float a = _Time.y * _Drift;
+                // drift and change with SIMULATION time (EarthClouds sets these): paused = still
+                float a = _DriftAngle;
                 float ca = cos(a), sa = sin(a);
                 float3 p = float3(ca * d.x - sa * d.z, d.y, sa * d.x + ca * d.z) * _Scale;
-                p += float3(0.0, _Time.y * _Drift * 0.7, 0.0);
+                p += float3(0.0, _Evolve, 0.0);
 
                 // how much detail this pixel can show
                 float foot = max(length(ddx(p)), length(ddy(p)));

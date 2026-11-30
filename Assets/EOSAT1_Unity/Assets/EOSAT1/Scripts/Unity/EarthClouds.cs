@@ -9,6 +9,7 @@
 //
 // Coverage, size, drift and brightness can be tuned on the "Clouds" object's material while
 // playing. Adds itself to the simulation at runtime, like the Google Earth link.
+using Eosat1.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
@@ -23,6 +24,10 @@ namespace Eosat1
         public float heightKm = 12f;
         [Tooltip("0 = clear sky, 1 = overcast. The real Earth is about two-thirds cloudy.")]
         [Range(0f, 1f)] public float coverage = 0.62f;
+        [Tooltip("How fast the clouds drift round the Earth, in simulation time (real winds: about 15 m/s).")]
+        public float windMetresPerSecond = 15f;
+        [Tooltip("How fast their shapes change, in simulation time (hours for a pattern to change).")]
+        public float hoursToChange = 12f;
 
         const string PrefKey = "eosat1.view.clouds";
         Transform shell;
@@ -78,7 +83,22 @@ namespace Eosat1
             if (shell == null || earthBuiltFor != earth) Build(earth);
             if (shell == null) return;
             if (shell.gameObject.activeSelf != cloudsOn) shell.gameObject.SetActive(cloudsOn);
-            if (material != null) material.SetFloat("_Coverage", coverage);
+            if (material != null)
+            {
+                material.SetFloat("_Coverage", coverage);
+                // moved by the simulation's clock, not the real one: paused = still, sped up = faster
+                DisplayState s = app.State;
+                if (s != null && s.Valid)
+                {
+                    double t = s.SimTime;
+                    double angle = t * windMetresPerSecond / 6371000.0;
+                    angle -= System.Math.Floor(angle / (2.0 * System.Math.PI)) * 2.0 * System.Math.PI;
+                    double evolve = t / (System.Math.Max(0.1, hoursToChange) * 3600.0);
+                    evolve -= System.Math.Floor(evolve / 4096.0) * 4096.0;
+                    material.SetFloat("_DriftAngle", (float)angle);
+                    material.SetFloat("_Evolve", (float)evolve);
+                }
+            }
         }
 
         void Build(Transform earth)
