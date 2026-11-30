@@ -213,8 +213,32 @@ def _slope_scaled(h, px_mm, rms_slope):
     return h * (rms_slope / s)
 
 
-def mli_gold(n=FOIL_TEX, tile_mm=FOIL_TILE_MM):
+# The look of the foil, tuned against the reference render (preview_foil.py shows it in the
+# simulation's light): RMS slopes of each layer of wrinkles, how much of the sheet they cover,
+# and the foil's colour and gloss.
+FOIL = dict(
+    wave_slope=0.16,                 # 1. broad waves of the sheet: big, gentle sweeps of light and dark
+    wave_band=(250, 1200),           #    their wavelengths, mm
+    soft_slope=0.03,                 # 2. soft wrinkles
+    soft_cover=(0.3, 1.2),           #    in some places only (thresholds of a patch noise; None = all over)
+    ripple_slope=0.17,               # 3. puckered patches
+    patch_lo=0.85, patch_hi=1.75,    #    where they are (higher = fewer)
+    crease_slope=0.08,               # 4. long folds: thin lines
+    crease_width=0.07,
+    crease_lo=0.4, crease_hi=1.3,
+    squiggle_slope=0.06,             # 4b. short curly creases, in clusters (as on the reference picture)
+    squiggle_width=0.08,
+    squiggle_lo=0.6, squiggle_hi=1.5,
+    grain_slope=0.012,               # 5. fine grain
+    gold=(0.80, 0.57, 0.11), amber=(0.74, 0.48, 0.07), pale=(0.86, 0.67, 0.18),   # linear: brassy yellow gold
+    smooth=0.78, metal=0.9,
+)
+
+
+def mli_gold(n=FOIL_TEX, tile_mm=FOIL_TILE_MM, **over):
     """Crinkled gold foil: colour (sRGB), normal map and metal/smoothness mask, all tiling."""
+    P = dict(FOIL)
+    P.update(over)
     px = tile_mm / n                                    # mm per pixel
     fx, fy, f = _freqs(n)
     f_mm = f / tile_mm                                  # cycles per mm
@@ -251,28 +275,39 @@ def mli_gold(n=FOIL_TEX, tile_mm=FOIL_TILE_MM):
 
     # 1. the sheet: broad waves, tilted enough to catch both the bright Earth and black space,
     #    which is what makes a foil read as metal
-    undulate = _slope_scaled(_shaped_noise(n, band(140, 900, 1.0), seed=11), px, 0.20)
+    undulate = _slope_scaled(_shaped_noise(n, band(P["wave_band"][0], P["wave_band"][1], 1.0), seed=11), px, P["wave_slope"])
 
     # 2. soft wrinkles all over: elongated, a few centimetres long
     soft = oriented(38.0, 0.55, 0.30, angle, seed=200)
-    soft = _slope_scaled(soft, px, 0.07)
+    soft = _slope_scaled(soft, px, P["soft_slope"])
+    if P["soft_cover"] is not None:
+        lo, hi = P["soft_cover"]
+        soft = soft * _smooth01(_shaped_noise(n, band(150, 700, 1.0), seed=33), lo, hi)
 
     # 3. puckered patches: short tight ripples gathered in places (as on the reference picture)
     rip = oriented(9.0, 0.45, 0.14, angle, seed=100)
     rip = np.tanh(0.9 * rip)                                         # a little rounder than a sine
     patch_noise = _shaped_noise(n, band(120, 600, 1.0), seed=31)
-    patches = _smooth01(patch_noise, 0.7, 1.6)                      # about a fifth of the sheet
+    patches = _smooth01(patch_noise, P["patch_lo"], P["patch_hi"])   # about a fifth of the sheet
     patches *= 0.6 + 0.4 * _smooth01(_shaped_noise(n, band(40, 160, 1.0), seed=32), -0.8, 0.8)
-    ripple_h = _slope_scaled(rip, px, 0.16) * patches                # RMS slope 0.16 inside a patch
+    ripple_h = _slope_scaled(rip, px, P["ripple_slope"]) * patches   # RMS slope inside a patch
 
     # 4. a few long folds: soft creases along the zero lines of mid-sized noise, only in places
     z = _shaped_noise(n, band(120, 500, 1.0), seed=41)
-    crease_line = np.exp(-(z / 0.10) ** 2)
-    crease_gate = _smooth01(_shaped_noise(n, band(200, 900, 1.0), seed=42), 0.5, 1.4)
-    crease_h = _slope_scaled(-crease_line * crease_gate, px, 0.06)  # valleys
+    crease_line = np.exp(-(z / P["crease_width"]) ** 2)
+    crease_gate = _smooth01(_shaped_noise(n, band(200, 900, 1.0), seed=42), P["crease_lo"], P["crease_hi"])
+    crease_h = _slope_scaled(-crease_line * crease_gate, px, P["crease_slope"])  # valleys
+    # 4b. short curly creases gathered in clusters (the squiggles on the reference picture)
+    zq = _shaped_noise(n, band(35, 130, 1.0), seed=43)
+    squig_line = np.exp(-(zq / P["squiggle_width"]) ** 2)
+    squig_gate = _smooth01(_shaped_noise(n, band(150, 500, 1.0), seed=44), P["squiggle_lo"], P["squiggle_hi"])
+    if P["squiggle_slope"] > 0:
+        crease_h = crease_h + _slope_scaled(-squig_line * squig_gate, px, P["squiggle_slope"])
+        crease_line = np.maximum(crease_line * crease_gate, squig_line * squig_gate)
+        crease_gate = np.ones_like(crease_gate)
 
     # 5. fine grain, so the foil stays crisp when you put your face up to it
-    grain = _slope_scaled(_shaped_noise(n, band(1.2, 4.0, 0.0), seed=51), px, 0.025)
+    grain = _slope_scaled(_shaped_noise(n, band(1.2, 4.0, 0.0), seed=51), px, P["grain_slope"])
 
     h = undulate + soft + ripple_h + crease_h + grain                # mm
 
@@ -291,9 +326,9 @@ def mli_gold(n=FOIL_TEX, tile_mm=FOIL_TILE_MM):
     # colour: the foil's own reflectance (its metal colour), warm gold, slightly uneven
     tint = np.tanh(0.9 * _shaped_noise(n, band(200, 900, 1.0), seed=61))
     blotch = _shaped_noise(n, band(30, 120, 1.0), seed=62)
-    gold = np.array([0.78, 0.52, 0.15])                              # linear
-    amber = np.array([0.72, 0.43, 0.10])
-    pale = np.array([0.84, 0.62, 0.24])
+    gold = np.array(P["gold"])                                       # linear
+    amber = np.array(P["amber"])
+    pale = np.array(P["pale"])
     w_amber = np.clip(tint, 0, 1)[..., None] * 0.6
     w_pale = np.clip(-tint, 0, 1)[..., None] * 0.6
     col = gold * (1 - w_amber - w_pale) + amber * w_amber + pale * w_pale
@@ -305,10 +340,10 @@ def mli_gold(n=FOIL_TEX, tile_mm=FOIL_TILE_MM):
     # mask (linear): R = metallic, A = smoothness. Mostly metal; a little diffuse keeps the
     # shape readable where the foil mirrors black space. Glossy where the sheet is smooth,
     # duller where it is puckered, dullest in the folds.
-    smooth = 0.74 - 0.05 * patches - 0.12 * crease_line * crease_gate + 0.025 * blotch
+    smooth = P["smooth"] - 0.05 * patches - 0.12 * crease_line * crease_gate + 0.025 * blotch
     smooth -= 0.04 * np.clip(np.abs(cavity), 0, 1)
     smooth = np.clip(smooth, 0.45, 0.85)
-    metal = 0.9 - 0.04 * patches
+    metal = P["metal"] - 0.04 * patches
     mask = np.zeros((n, n, 4), np.uint8)
     mask[..., 0] = np.round(metal * 255).astype(np.uint8)
     mask[..., 3] = np.round(smooth * 255).astype(np.uint8)
