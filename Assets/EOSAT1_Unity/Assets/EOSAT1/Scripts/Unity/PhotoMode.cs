@@ -3,7 +3,8 @@
 //   F12           hide every on-screen panel and button (the clean view, for the Snipping Tool,
 //                 Win + Shift + S), and switch off every line and ring drawn in the scene (axes,
 //                 panel line, camera line, pointing arrow, orbit path, ground stations, imaging
-//                 strip, power per face); the link beam and mode badge hide while it lasts.
+//                 strip, power per face); the link beam, mode badge and the grid floor under
+//                 your feet hide while it lasts.
 //                 F12 again brings the panels back; the lines stay off until you turn them on.
 //   Alt + drag    (photo mode only) turn the satellite by hand for the picture: drag left/right
 //                 and up/down as you see it, Alt + wheel rolls it, Alt + 0 puts it back. Leaving
@@ -87,6 +88,8 @@ namespace Eosat1
 
         void OnDisable()
         {
+            if (comfortFloor != null && floorHidden) comfortFloor.SetActive(true);
+            floorHidden = false;
             clean = false;
             shooting = false;
             Running = false;
@@ -108,6 +111,27 @@ namespace Eosat1
                 Twist = Quaternion.identity;   // the satellite goes back to its real attitude
                 if (app != null) app.Say("Panels back. The lines and rings stay off: turn on the ones you want (VIEWS page, or G O P B U, Shift+G/O/P)");
             }
+        }
+
+        GameObject comfortFloor;
+        bool floorLooked, floorHidden;
+
+        /// <summary>Photo mode: the faint grid disc under the viewer's feet (the "Comfort Floor") goes too.</summary>
+        void HideFloor(bool hide)
+        {
+            if (hide == floorHidden) return;
+            if (!floorLooked || comfortFloor == null)
+            {
+                floorLooked = true;
+                comfortFloor = GameObject.Find("Comfort Floor");
+            }
+            if (comfortFloor == null)
+            {
+                floorHidden = hide;
+                return;
+            }
+            comfortFloor.SetActive(!hide);
+            floorHidden = hide;
         }
 
         /// <summary>Photo mode: Alt + drag turns the satellite (left/right and up/down as seen), Alt + wheel rolls it, Alt + 0 puts it back.</summary>
@@ -154,6 +178,7 @@ namespace Eosat1
                 return;
             }
             if (clean) TurnByHand();
+            HideFloor(clean);
             if (!InputShim.Down(KeyCode.F12)) return;
             bool shift = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
             if (shift) StartCoroutine(Showcase());
