@@ -9,6 +9,11 @@ Shader "EOSAT1/Planet"
         _DayTex ("Day map (RGB), water mask (A)", 2D) = "white" {}
         _NightTex ("Night lights (RGB)", 2D) = "black" {}
         _NightIntensity ("Night lights", Range(0, 4)) = 1.3
+        _CityContrast ("City lights: contrast (crisp towns, dark between)", Range(1, 3)) = 1.6
+        _CityBoost ("City lights: brightness of the cores (above 1 blooms)", Range(0.5, 6)) = 2.4
+        _CityGlow ("City lights: soft glow around cities", Range(0, 2)) = 0.55
+        _CityWarm ("City lights: sodium orange", Color) = (1, 0.6, 0.26, 1)
+        _CityWhite ("City lights: bright LED white", Color) = (1, 0.93, 0.8, 1)
         _GlintStrength ("Sun glint on water", Range(0, 4)) = 0.9
         _GlintPower ("Glint sharpness", Range(8, 512)) = 80
         _RimColor ("Atmosphere tint", Color) = (0.35, 0.58, 1.0, 1)
@@ -38,6 +43,8 @@ Shader "EOSAT1/Planet"
             float _RimStrength;
             float _Exposure;
             float _DarkSide;
+            float _CityContrast, _CityBoost, _CityGlow;
+            float4 _CityWarm, _CityWhite;
             float4 _RimColor;
             float4 _EOSAT_SunDir;
 
@@ -85,7 +92,14 @@ Shader "EOSAT1/Planet"
                 col *= lerp(float3(1.0, 0.72, 0.5), float3(1.0, 1.0, 1.0), saturate(ndl * 6.0 + 0.25));
                 col += day.rgb * _DarkSide;
                 float night = 1.0 - smoothstep(-0.12, 0.02, ndl);
-                col += tex2D(_NightTex, i.uv).rgb * night * _NightIntensity;
+                // city lights: crisp warm towns, white-hot centres, a soft glow spilling round them
+                float3 lights = tex2D(_NightTex, i.uv).rgb;
+                float3 spill = tex2Dbias(_NightTex, float4(i.uv, 0.0, 3.5)).rgb;
+                float lum = dot(lights, float3(0.333, 0.333, 0.334));
+                float3 tint = lerp(_CityWarm.rgb, _CityWhite.rgb, saturate(lum * 1.6 - 0.2));
+                float3 city = pow(lights, _CityContrast) * _CityBoost * tint
+                            + spill * _CityGlow * _CityWarm.rgb;
+                col += city * night * _NightIntensity;
                 float3 H = normalize(L + V);
                 float spec = pow(saturate(dot(N, H)), _GlintPower) * day.a * lit;
                 col += spec * _GlintStrength * float3(1.0, 0.96, 0.88);
