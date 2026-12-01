@@ -57,6 +57,15 @@ namespace Eosat1
         GUIStyle hudBig, hudCap, hudTele;
         [Tooltip("Loudness of the rocket's roar during the launch.")]
         [Range(0f, 1f)] public float launchVolume = 0.6f;
+        [Tooltip("A launch commentator's voice (Windows' built-in voice; beeps elsewhere).")]
+        public bool voice = true;
+        [Range(0f, 1f)] public float voiceVolume = 0.9f;
+        [Tooltip("The heartbeat and drone while the satellite tumbles.")]
+        [Range(0f, 1f)] public float tensionVolume = 0.7f;
+        [Tooltip("How long the tumble lasts before the Sun comes up and it steadies (times the shot length).")]
+        public float tumbleShots = 2.3f;
+        CinematicVoice voiceMan;
+        CinematicTension tension;
         float bars, black, titleAlpha;
         AudioSource audioSource;
         AudioClip clip;
@@ -158,6 +167,17 @@ namespace Eosat1
                 }
                 if (app.paused && app.CanControlTime) app.TogglePause();
 
+                // ---- the commentator: Windows records the lines the first time (a few seconds, black screen)
+                voiceMan = new CinematicVoice();
+                tension = new CinematicTension();
+                if (voice)
+                {
+                    voiceMan.Prepare();
+                    float waitUntil = Time.unscaledTime + 12f;
+                    while (voiceMan.Busy && Time.unscaledTime < waitUntil && !stop) yield return null;
+                }
+                float s1 = shotSeconds * Mathf.Max(1f, tumbleShots), s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
+
                 // ---- the sunrise: in Sandbox, move time to just before the end of an eclipse
                 if (app.ActiveFeed == FeedKind.Sandbox)
                 {
@@ -177,9 +197,9 @@ namespace Eosat1
                         yield return null;
                         yield return null;
                     }
-                    // back far enough that the launch plays in the dark and the Sun comes up about 8 s
-                    // after the release (at 10x: 10 sim seconds per film second)
-                    float back = (CinematicLaunch.Seconds + 8f) * 10f;
+                    // back far enough that the launch plays in the dark and the Sun comes up as the
+                    // tumble starts to calm (at 10x: 10 sim seconds per film second)
+                    float back = (CinematicLaunch.Seconds + s1 * 0.6f) * 10f;
                     app.JumpSeconds(-back);
                     jumped -= back;
                     yield return null;
@@ -194,7 +214,6 @@ namespace Eosat1
                 Light fill = BuildFill(space);
                 if (camera != null) camera.fieldOfView = 42f;
                 Transform sat = desk.target;
-                float s1 = shotSeconds * 1.45f, s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
                 float total = s1 + s2 + s3;
                 // the tumble: a fast spin about a tilted axis that slowly wobbles
                 Quaternion tumble = space.satellite != null ? space.satellite.localRotation : Quaternion.identity;
@@ -219,6 +238,28 @@ namespace Eosat1
                 }
                 float L = CinematicLaunch.Seconds;
                 float kick = 0f;
+                float P = CinematicLaunch.Pre;
+                if (voice)
+                {
+                    for (int n = 10; n >= 1; n--) voiceMan.Cue(10f - n, "t" + n);
+                    voiceMan.Cue(P + 5.15f, "liftoff");
+                    voiceMan.Cue(P + 8.5f, "maxq");
+                    voiceMan.Cue(P + 12.7f, "burnout");
+                    voiceMan.Cue(P + 14.7f, "staging");
+                    voiceMan.Cue(P + 16.3f, "ignition2");
+                    voiceMan.Cue(P + 19.1f, "fairing");
+                    voiceMan.Cue(P + 24.1f, "cutoff");
+                    voiceMan.Cue(P + 25.6f, "rideshare");
+                    voiceMan.Cue(L - 3f, "deploy3");
+                    voiceMan.Cue(L - 2f, "deploy2");
+                    voiceMan.Cue(L - 1f, "deploy1");
+                    voiceMan.Cue(L + 0.4f, "sep");
+                    voiceMan.Cue(L + 3.2f, "rates");
+                    voiceMan.Cue(L + s1 * 0.6f, "detumble");
+                    voiceMan.Cue(L + s1 * 0.86f, "arrays");
+                }
+                // the rocket rises straight away from the Earth, then pitches over towards the sunrise
+                float swingSpeed = 0f;
                 while (!stop)
                 {
                     float tl = Time.unscaledTime - t0;
@@ -230,16 +271,23 @@ namespace Eosat1
                     {
                         float ldt = Time.unscaledDeltaTime;
                         bars = Mathf.Clamp01(tl / 2f);
-                        black = tl < 4.85f ? 1f : 0f;
-                        flash = Mathf.Clamp01(1f - (tl - 4.9f) / 0.6f) * (tl >= 4.9f ? 1f : 0f);
+                        black = 1f - Mathf.Clamp01((tl - 0.8f) / 2.2f);
+                        float ignite = P + 4.9f;
+                        flash = Mathf.Clamp01(1f - (tl - ignite) / 0.6f) * (tl >= ignite ? 1f : 0f);
                         Vector3 Sl = sat.position;
                         Vector3 upl = (Sl - space.earth.position).normalized;
-                        Quaternion satWorldL = (space.satellite != null && space.satellite.parent != null ? space.satellite.parent.rotation : Quaternion.identity) * held;
+                        Quaternion parentRot = space.satellite != null && space.satellite.parent != null ? space.satellite.parent.rotation : Quaternion.identity;
+                        // the gravity turn: straight up at liftoff, over to "held" (along the way to the sunrise)
+                        Vector3 upLocal = Quaternion.Inverse(parentRot) * upl;
+                        Quaternion vertical = Quaternion.FromToRotation(held * Vector3.up, upLocal) * held;
+                        float pitch = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(P + 6.5f, P + 17f, tl));
+                        Quaternion att = Quaternion.Slerp(vertical, held, pitch);
+                        Quaternion satWorldL = parentRot * att;
                         Vector3 nose = satWorldL * Vector3.up;
-                        Vector3 sidel = Vector3.Cross(upl, nose);
-                        if (sidel.sqrMagnitude < 1e-4f) sidel = Vector3.Cross(Vector3.forward, nose);
-                        sidel.Normalize();
-                        Attitude = held;
+                        Vector3 hd = Vector3.ProjectOnPlane(parentRot * held * Vector3.up, upl);
+                        if (hd.sqrMagnitude < 1e-4f) hd = Vector3.ProjectOnPlane(Vector3.forward, upl);
+                        Vector3 sidel = Vector3.Cross(upl, hd.normalized).normalized;
+                        Attitude = att;
                         HasAttitude = true;
                         WingsOverride = 0f;
                         if (stage != null && space.satellite != null)
@@ -251,9 +299,10 @@ namespace Eosat1
                         float a1 = Mathf.PerlinNoise(tl * 13f, 1.1f) - 0.5f, a2 = Mathf.PerlinNoise(4.2f, tl * 13f) - 0.5f, a3 = Mathf.PerlinNoise(tl * 11f, 8.3f) - 0.5f;
                         lpos += (upl * a1 + sidel * a2 + nose * a3) * (1.4f * shake);
                         lrot *= Quaternion.Euler(a1 * 3f * shake, a2 * 3f * shake, a3 * 4f * shake);
-                        if (camera != null) camera.fieldOfView = 40f;
+                        if (camera != null) camera.fieldOfView = launch.Fov;
                         cam.SetPositionAndRotation(lpos, lrot);
                         launch.Sound(gameObject, tl, launchVolume);
+                        voiceMan.Tick(gameObject, tl, voiceVolume);
                         hudCountdown = launch.Countdown(tl);
                         hudCaption = launch.Caption(tl, out hudCaptionAlpha);
                         hudTelemetry = launch.Telemetry(tl);
@@ -266,6 +315,7 @@ namespace Eosat1
                     hudTelemetry = null;
                     flash = 0f;
                     if (launch != null) launch.Sound(gameObject, tl, 0f);
+                    voiceMan.Tick(gameObject, tl, voiceVolume);
 
                     // fades: bars stay, title near the end, bars out
                     black = 0f;
@@ -288,7 +338,7 @@ namespace Eosat1
                     {
                         float dt = t - lastT;
                         lastT = t;
-                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.5f, s1 * 0.72f, t));   // the spin dies away once the Sun is up
+                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.6f, s1 * 0.8f, t));   // the spin dies away once the Sun is up
                         float sep = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(tSep, tSep + 0.5f, t));       // spin-up as it leaves the rocket
                         if (!separated)
                         {
@@ -301,7 +351,7 @@ namespace Eosat1
                                 kick = 1f;
                                 if (stage != null && space.satellite != null)
                                     stageVel = -(space.satellite.rotation * Vector3.up) * 0.9f;   // the stage falls back
-                                if (!musicStarted) { StartMusic(); musicStarted = true; }
+                                tension.Bang(gameObject, Mathf.Clamp01(launchVolume * 1.4f));
                             }
                         }
                         Vector3 wobble = Quaternion.AngleAxis(t * 23f, Vector3.up) * spinAxis;
@@ -310,11 +360,15 @@ namespace Eosat1
                         tumble = Quaternion.AngleAxis(tumbleSpeed * 0.37f * sep * (1f - calm) * dt, new Vector3(1f, -0.2f, 0.6f).normalized) * tumble;
                         wild = sep * (1f - calm);
                         kick = Mathf.MoveTowards(kick, 0f, dt * 2.5f);
+                        tension.Set(gameObject, wild, tensionVolume);
+                        // the music waits for the sunrise: the tumble is just the heartbeat
+                        if (!musicStarted && calm > 0.01f) { StartMusic(); musicStarted = true; }
+                        if (launch != null) launch.AfterRelease(t, dt);
                         Quaternion steady = SteadyAttitude(space, toSun, up, h);
-                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.55f, s1 * 0.8f, t));
+                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.64f, s1 * 0.86f, t));
                         Attitude = Quaternion.Slerp(tumble, steady, settle);
                         HasAttitude = true;
-                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.78f, s1 * 1.0f, t));
+                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.84f, s1 * 1.0f, t));
 
                         // the rocket stage: on the satellite's back until the separation, then falling away, turning
                         if (stage != null && space.satellite != null)
@@ -336,7 +390,6 @@ namespace Eosat1
                     if (t < s1)
                     {
                         // 1  sunrise: low behind the satellite, along the Earth's edge towards the Sun
-                        float k = Ease(t / s1);
                         // while it tumbles: close in, wide lens, the camera swinging round it and shaking,
                         // so the Earth and the stars rush past; it all calms as the Sun comes up
                         float r = wild * rush + kick * 0.8f;
@@ -354,18 +407,30 @@ namespace Eosat1
                             yield return null;
                             continue;
                         }
-                        float d = Mathf.Lerp(30f, 13f, k) * Mathf.Lerp(1f, 0.45f, r);
-                        swing += 75f * r * Time.unscaledDeltaTime;
-                        Vector3 back = Quaternion.AngleAxis(swing, up) * h;
-                        Vector3 behind = Vector3.Slerp(h, back, r);
-                        pos = S - behind * d - up * Mathf.Lerp(3f, 0.8f, k) + side * Mathf.Lerp(5f, 2f, k);
+                        // the tumble: the camera circles round and round the spinning satellite, close and
+                        // shaking, the Earth and the stars wheeling past; as the Sun comes up the circling
+                        // slows and the camera comes round behind it, looking along the Earth's edge into
+                        // the sunrise
+                        float udt = Time.unscaledDeltaTime;
+                        float sunUp = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.58f, s1 * 0.88f, t));
+                        float gap = Mathf.Repeat(180f - swing, 360f);   // how far round to "behind it"
+                        float circling = Mathf.Lerp(16f, 58f, Mathf.Clamp01(r));
+                        swingSpeed = Mathf.Lerp(circling, Mathf.Min(gap * 0.8f, 70f), sunUp);
+                        float step = swingSpeed * udt;
+                        if (sunUp > 0.5f) step = Mathf.Min(step, gap);
+                        swing = Mathf.Repeat(swing + step, 360f);
+                        float ang = swing * Mathf.Deg2Rad;
+                        float d = Mathf.Lerp(Mathf.Lerp(10f, 7.5f, Mathf.Clamp01(r)), 13f, sunUp);
+                        float bob = Mathf.Sin(t * 0.8f) * 0.3f * d * (1f - sunUp);
+                        pos = S + (h * Mathf.Cos(ang) + side * Mathf.Sin(ang)) * d + up * Mathf.Lerp(bob, -0.8f, sunUp) + side * (2f * sunUp);
                         float n1 = Mathf.PerlinNoise(t * 6f, 0.3f) - 0.5f, n2 = Mathf.PerlinNoise(0.7f, t * 6f) - 0.5f, n3 = Mathf.PerlinNoise(t * 6f, 5.1f) - 0.5f;
-                        pos += (up * n1 + side * n2 + h * n3) * (1.2f * r);
+                        pos += (up * n1 + side * n2 + h * n3) * (1.5f * r);
                         // the Earth's edge is 22 deg below level from 500 km: aim there, where the Sun comes up
-                        Vector3 aimAt = Vector3.Lerp(S + h * 260f - up * 95f, S, r * 0.6f);
+                        Vector3 aimAt = Vector3.Lerp(S, S + h * 260f - up * 95f, sunUp);
+                        float dutch = Mathf.Sin(t * 0.7f) * 14f * r;
                         rot = Quaternion.LookRotation(aimAt - pos, up)
-                              * Quaternion.Euler(n2 * 8f * r, n1 * 8f * r, Mathf.Lerp(rollStart, 0f, k) + n3 * 14f * r);
-                        if (camera != null) camera.fieldOfView = Mathf.Lerp(42f, 62f, r);
+                              * Quaternion.Euler(n2 * 10f * r, n1 * 10f * r, Mathf.Lerp(rollStart, 0f, sunUp) + dutch + n3 * 16f * r);
+                        if (camera != null) camera.fieldOfView = Mathf.Lerp(42f, 66f, Mathf.Clamp01(r));
                     }
                     else if (t < s1 + s2)
                     {
@@ -398,6 +463,8 @@ namespace Eosat1
             finally
             {
                 if (audioSource != null) audioSource.Stop();
+                if (voiceMan != null) { voiceMan.Destroy(); voiceMan = null; }
+                if (tension != null) { tension.Destroy(); tension = null; }
                 HasAttitude = false;
                 WingsOverride = -1f;
                 overlays.Restore(app, views);
