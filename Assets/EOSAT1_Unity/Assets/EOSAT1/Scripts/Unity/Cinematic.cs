@@ -16,6 +16,11 @@
 // with the headset on (or its F9 preview) it says so instead, since flying someone's view about
 // would make them sick. F6 again or Esc stops it. Function keys on some laptops need Fn: the
 // control bar's MORE section has a Cinematic button too.
+//
+// It is also the loading screen: each time the simulation scene opens (from the main menu's Start,
+// or pressing Play on it in the editor) the film plays by itself on the laptop screen, "LOADING"
+// showing while it gets ready. Space, Enter, Esc or a click skips it. Untick "Play As Intro" on
+// this component (it's on the EosatApp object) to turn that off. Not with a headset on.
 // Adds itself to the simulation at runtime.
 using System;
 using System.Collections;
@@ -66,6 +71,12 @@ namespace Eosat1
         [Range(0f, 1f)] public float tensionVolume = 0.7f;
         [Tooltip("How long the tumble lasts before the Sun comes up and it steadies (times the shot length).")]
         public float tumbleShots = 2.3f;
+        [Tooltip("Play the film by itself when the simulation opens, as a loading screen (skip: Space, Enter, Esc or click).")]
+        public bool playAsIntro = true;
+        /// <summary>True while the film plays as the opening (loading) screen.</summary>
+        public static bool Intro { get; private set; }
+        bool preparing;
+        GUIStyle loadStyle;
         CinematicVoice voiceMan;
         CinematicTension tension;
         float bars, black, titleAlpha;
@@ -105,12 +116,27 @@ namespace Eosat1
             if (clip != null) Destroy(clip);
         }
 
+        IEnumerator Start()
+        {
+            if (!playAsIntro) yield break;
+            // let the scene settle (the satellite, the Earth and the first data) before the film
+            float until = Time.unscaledTime + 0.8f;
+            while (Time.unscaledTime < until) yield return null;
+            int guard = 0;
+            while ((app == null || app.space == null || app.space.earth == null) && guard++ < 300) yield return null;
+            if (app == null || Active || VrPreview.Headset || !playAsIntro) yield break;
+            Intro = true;
+            Play();
+            if (!Active) Intro = false;
+        }
+
         void Update()
         {
             if (app == null) return;
             if (Active)
             {
                 if (InputShim.Down(KeyCode.Escape) || InputShim.Down(KeyCode.F6)) stop = true;
+                if (Intro && (InputShim.Down(KeyCode.Space) || InputShim.Down(KeyCode.Return) || InputShim.MouseDown(0))) stop = true;
                 return;
             }
             if (!HudStyle.ModalActive && InputShim.Down(KeyCode.F6)) Play();
@@ -142,6 +168,7 @@ namespace Eosat1
             Transform cam = desk.cameraTransform;
             Camera camera = cam.GetComponent<Camera>();
             Active = true;
+            preparing = true;
             stop = false;
             black = 1f;
             bars = 0f;
@@ -223,6 +250,7 @@ namespace Eosat1
                 float lastT = 0f;
                 float wild = 1f, swing = 0f;
                 float t0 = Time.unscaledTime;
+                preparing = false;
                 float rollStart = UnityEngine.Random.Range(-6f, 6f);
                 // the separation from the rocket's upper stage: the stack drifts, a pause, then it lets go
                 float tSep = 0.05f;   // the launch (CinematicLaunch) ends with the release
@@ -486,6 +514,8 @@ namespace Eosat1
                     views.display = displayWas;
                 }
                 Active = false;
+                Intro = false;
+                preparing = false;
                 black = 0f;
                 bars = 0f;
                 titleAlpha = 0f;
@@ -716,6 +746,24 @@ namespace Eosat1
             Fill(new Rect(0f, h - barH, w, barH), Color.black);
             if (black > 0.001f) Fill(new Rect(0f, 0f, w, h), new Color(0f, 0f, 0f, black));
             if (flash > 0.001f) Fill(new Rect(0f, 0f, w, h), new Color(1f, 0.95f, 0.85f, flash * 0.85f));
+
+            // the loading screen: "LOADING" while the film gets ready, and how to skip it
+            if (Intro)
+            {
+                if (loadStyle == null) loadStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+                Color was = GUI.color;
+                if (preparing)
+                {
+                    loadStyle.fontSize = Mathf.RoundToInt(h * 0.022f);
+                    float pulse = 0.45f + 0.35f * Mathf.Sin(Time.unscaledTime * 3f);
+                    GUI.color = new Color(0.85f, 0.92f, 1f, pulse);
+                    GUI.Label(new Rect(0f, h * 0.47f, w, h * 0.06f), string.Join("  ", (title + "   LOADING").ToCharArray()), loadStyle);
+                }
+                loadStyle.fontSize = Mathf.RoundToInt(h * 0.014f);
+                GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                GUI.Label(new Rect(w * 0.7f, h - h * 0.045f, w * 0.28f, h * 0.035f), "Space / click to skip", loadStyle);
+                GUI.color = was;
+            }
 
             // the launch webcast: countdown, event captions, mission time / speed / altitude
             if (hudCountdown != null || hudCaption != null || hudTelemetry != null)
