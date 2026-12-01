@@ -561,10 +561,8 @@ namespace Eosat1
         public void ToggleFacePower()
         {
             CubeSatModel.FacePowerView = !CubeSatModel.FacePowerView;
-            bool cube = satelliteView != null && satelliteView.CubeSat != null;
             app.Say(!CubeSatModel.FacePowerView ? "Power per face hidden (Shift + P)"
-                    : cube ? "Power per face: each face glows with what its cells make; strings and load shedding under the battery (needs the power channel)"
-                           : "Power per face needs the 6U CubeSat model (main menu settings) and the power channel");
+                    : "Power per face: each face glows with what its cells make, watts on each axis (needs the Live link's power channel)");
         }
 
         public void TogglePanelAxes()
