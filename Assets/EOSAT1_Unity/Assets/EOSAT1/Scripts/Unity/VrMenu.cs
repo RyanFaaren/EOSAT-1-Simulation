@@ -312,7 +312,7 @@ namespace Eosat1
             ta.lineSpacing = spacing;
             Label("Keys Tip", k, new Vector3(0f, -0.128f, 0f),
                   "Controllers off (K): look at a button and left-click it.  Forward is the way you face at the laptop.\n" +
-                  "While the flight keys are on, S and ← → fly: the Satellite and Time pages point at the Sun and skip.\n" +
+                  "The flight keys only fly: panels at the Sun is Y, skipping time is , and . on the laptop.\n" +
                   "The laptop drawn in the headset comes with you, with these keys lit amber on it.",
                   0.0165f, TextDim, TextAnchor.MiddleCenter);
             keyHelp.SetActive(false);

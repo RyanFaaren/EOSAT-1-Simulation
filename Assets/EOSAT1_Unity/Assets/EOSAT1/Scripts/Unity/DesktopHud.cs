@@ -188,8 +188,8 @@ namespace Eosat1
                 delegate { app.SpeedUp(); });
             Add(time, "Start again", "Bksp", "Go back to the beginning: the moment the satellite leaves the rocket, tumbling.",
                 delegate { app.Restart(); });
-            Add(time, "Back 1 min", "←", "Jump one minute back in time.", delegate { app.JumpSeconds(-60); });
-            Add(time, "Skip 1 min", "→", "Jump one minute forward in time.", delegate { app.JumpSeconds(60); });
+            Add(time, "Back 1 min", ",", "Jump one minute back in time.", delegate { app.JumpSeconds(-60); });
+            Add(time, "Skip 1 min", ".", "Jump one minute forward in time.", delegate { app.JumpSeconds(60); });
 
             // ================================================================ page 1: SATELLITE
             Section deploy = AddSection("SOLAR PANELS & ANTENNA", canCommand, 0);
@@ -209,7 +209,7 @@ namespace Eosat1
             Btn earth = Add(point, "Camera at Earth", "N", "Turn the satellite so its cameras look straight down at the Earth.",
                             delegate { app.Command(SandboxCommand.AttitudeNadir); });
             earth.On = delegate { return pointing == 1; };
-            Btn sun = Add(point, "Panels at Sun", "S", "Turn the satellite so the open solar panels face the Sun, for the most power.",
+            Btn sun = Add(point, "Panels at Sun", "Y", "Turn the satellite so the open solar panels face the Sun, for the most power.",
                           delegate { app.Command(SandboxCommand.AttitudeSun); });
             sun.On = delegate { return pointing == 2; };
             Btn roll = Add(point, "Roll to image", "R", "Lean the satellite 25 degrees to one side, as it does to photograph a place that is not right below it.",
@@ -285,7 +285,7 @@ namespace Eosat1
 
             // ================================================================ page 3: VIEWS
             Section onEarth = AddSection("ON THE EARTH", null, 2);
-            Btn clouds = Add(onEarth, "Clouds", "X", "Clouds over the whole Earth. They drift while the simulation runs.",
+            Btn clouds = Add(onEarth, "Clouds", "9", "Clouds over the whole Earth. They drift while the simulation runs.",
                              delegate { EarthClouds c = Find<EarthClouds>(); if (c != null) c.Toggle(); });
             clouds.On = delegate { EarthClouds c = Find<EarthClouds>(); return c != null && c.cloudsOn; };
             Btn stations = Add(onEarth, "Ground stations", "U", "The five ground stations and the ring around each where it can hear the satellite. Green = in contact, amber = a pass is coming.",
@@ -756,7 +756,7 @@ namespace Eosat1
                 new[] { "TIME", "0",
                         "Space", "pause / play",
                         "=    -", "faster / slower",
-                        "→    ←", "skip / go back 1 minute",
+                        ".    ,", "skip / go back 1 minute",
                         "Backspace", "start again" },
                 new[] { "THE SCREEN", "1",
                         "Tab", "next page of the control bar",
@@ -774,7 +774,7 @@ namespace Eosat1
                         "6", "fold the solar panels",
                         "7", "fold the antenna",
                         "N", "point the camera at Earth",
-                        "S", "point the panels at the Sun",
+                        "Y", "point the panels at the Sun",
                         "R", "roll 25 degrees to image",
                         "T", "tumble" },
                 new[] { "TEST A FAULT (SANDBOX)", "1",
@@ -796,7 +796,7 @@ namespace Eosat1
                         "F12", "hide all panels (for a snip); again: back",
                         "B", "camera line and footprint" },
                 new[] { "ON THE EARTH", "1",
-                        "X", "clouds",
+                        "9", "clouds",
                         "U", "ground stations and coverage",
                         "Shift+O", "the imager's strip on the ground",
                         "O", "orbit path" },
@@ -821,8 +821,8 @@ namespace Eosat1
                         "Shift ← →", "roll",
                         "X", "level out",
                         "Enter", "flight keys on / off",
-                        "", "while flying, X levels out: clouds are",
-                        "", "on the control bar (VIEWS page)" },
+                        "", "these keys only fly: everything else",
+                        "", "has its own key (F1 shows them all)" },
                 new[] { "THE DRAWN LAPTOP", "1",
                         "J", "place it (controllers on its sides)",
                         "Shift+J", "hide / show it",

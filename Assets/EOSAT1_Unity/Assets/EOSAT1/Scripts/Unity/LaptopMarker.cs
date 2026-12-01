@@ -671,7 +671,7 @@ namespace Eosat1
 
         // the keys that do something in the simulation (the number pad's + and - change the speed too)
         // (Enter switches the headset's flight keys; they light up in amber while they fly, see FlyLabels)
-        const string Used = " Esc F1 ` Home 1 2 3 4 5 6 7 - = Bksp Tab R T U I O P [ ] S F G H J K L Z X C V B N M , . Shift Ctrl Space Enter ← → ↑ ↓ + − ";
+        const string Used = " Esc F1 ` Home 1 2 3 4 5 6 7 9 - = Bksp Tab R T Y U I O P [ ] S F G H J K L Z X C V B N M , . Shift Ctrl Space Enter ← → ↑ ↓ + − ";
 
         struct KeyCap
         {
@@ -1260,8 +1260,8 @@ namespace Eosat1
                                         : "<color=" + HudStyle.WarnHex + ">OFF</color>");
             if (keysNote != null)
                 SetText(keysNote, !laptopMode ? "Controllers on: the\nsticks fly. K hands\nflying to these keys."
-                                  : on ? "S and ← → fly too.\nThe VR menu points\nat the Sun and skips."
-                                       : "Keys off: S and ← →\ndo their usual jobs.\nEnter flies again.");
+                                  : on ? "These keys only fly.\nY: panels at Sun\n, .  back / skip 1 min"
+                                       : "Keys off.\nEnter flies again.");
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             if (flightLabels != null) SetText(flightLabels, (flight.Above >= 0f ? "above" : "below") + " satellite\nfrom satellite\ntilt\nroll");
             if (flightValues != null)

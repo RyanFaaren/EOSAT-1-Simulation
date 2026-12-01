@@ -20,7 +20,7 @@
 // (paused = still). The first download is big (a few hundred MB) and takes a while; the static map
 // shows meanwhile. "Use Moving Clouds" off skips it.
 //
-//   X   clouds on / off (remembered)
+//   9   clouds on / off (remembered)
 //
 // Coverage, size, drift and brightness can be tuned on the "Clouds" object's material while
 // playing. Adds itself to the simulation at runtime, like the speed slider.
@@ -116,13 +116,13 @@ namespace Eosat1
             cloudsOn = !cloudsOn;
             PlayerPrefs.SetInt(PrefKey, cloudsOn ? 1 : 0);
             PlayerPrefs.Save();
-            if (app != null) app.Say(cloudsOn ? "Clouds on (X to hide them)" : "Clouds hidden (X to show them)");
+            if (app != null) app.Say(cloudsOn ? "Clouds on (9 to hide them)" : "Clouds hidden (9 to show them)");
         }
 
         void Update()
         {
             if (app == null) return;
-            if (!HudStyle.ModalActive && !InputShim.Ctrl && !VrKeyFlight.KeysTaken && InputShim.Down(KeyCode.X)) Toggle();   // flying with the keys: X levels out
+            if (!HudStyle.ModalActive && !InputShim.Ctrl && InputShim.Down(KeyCode.Alpha9)) Toggle();   // 9: X belongs to flying (level out)
 
             Transform earth = app.space != null ? app.space.earth : null;
             if (earth == null) return;

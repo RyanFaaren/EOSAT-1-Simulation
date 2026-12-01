@@ -178,8 +178,6 @@ namespace Eosat1
                     float upper = shiftWheel ? farDistance : Mathf.Max(maxDistance, distance);
                     distance = Mathf.Clamp(distance * Mathf.Pow(shiftWheel ? 0.6f : 0.88f, scroll), minDistance, upper);
                 }
-                if (InputShim.Held(KeyCode.LeftArrow) && InputShim.Held(KeyCode.LeftShift)) yaw -= 60f * Time.unscaledDeltaTime;
-                if (InputShim.Held(KeyCode.RightArrow) && InputShim.Held(KeyCode.LeftShift)) yaw += 60f * Time.unscaledDeltaTime;
                 if (InputShim.Down(KeyCode.V)) SetView(view + 1);
                 if (InputShim.Down(KeyCode.F)) SetView(0);
 
@@ -210,13 +208,12 @@ namespace Eosat1
 
             // time
             if (InputShim.Down(KeyCode.Space)) app.TogglePause();
-            if (InputShim.Down(KeyCode.Equals) || InputShim.Down(KeyCode.KeypadPlus) || InputShim.Down(KeyCode.Period)) app.SpeedUp();
-            if (InputShim.Down(KeyCode.Minus) || InputShim.Down(KeyCode.KeypadMinus) || InputShim.Down(KeyCode.Comma)) app.SlowDown();
-            bool ctrl = InputShim.Ctrl;   // Ctrl + arrows move the laptop drawn in the headset (LaptopMarker)
-            // in the headset with the controllers off, S and the arrows fly instead (VrKeyFlight; Enter switches)
-            bool flying = VrKeyFlight.KeysTaken;
-            if (!shift && !ctrl && !flying && InputShim.Down(KeyCode.RightArrow)) app.JumpSeconds(60);
-            if (!shift && !ctrl && !flying && InputShim.Down(KeyCode.LeftArrow)) app.JumpSeconds(-60);
+            // One key, one job: W A S D E Q, the arrows (with or without Shift) and X belong to flying
+            // (VrKeyFlight), so nothing else uses them. Time jumps are , and . ; speed is = and -.
+            if (InputShim.Down(KeyCode.Equals) || InputShim.Down(KeyCode.KeypadPlus)) app.SpeedUp();
+            if (InputShim.Down(KeyCode.Minus) || InputShim.Down(KeyCode.KeypadMinus)) app.SlowDown();
+            if (InputShim.Down(KeyCode.Period)) app.JumpSeconds(60);
+            if (InputShim.Down(KeyCode.Comma)) app.JumpSeconds(-60);
             if (InputShim.Down(KeyCode.Backspace) || InputShim.Down(KeyCode.Home)) app.Restart();
 
             // commands (sandbox)
@@ -228,7 +225,7 @@ namespace Eosat1
             if (InputShim.Down(KeyCode.Alpha6)) app.Command(SandboxCommand.StowWings);
             if (InputShim.Down(KeyCode.Alpha7)) app.Command(SandboxCommand.StowAntenna);
             if (InputShim.Down(KeyCode.N)) app.Command(SandboxCommand.AttitudeNadir);
-            if (InputShim.Down(KeyCode.S) && !flying) app.Command(SandboxCommand.AttitudeSun);
+            if (InputShim.Down(KeyCode.Y)) app.Command(SandboxCommand.AttitudeSun);   // S flies
             if (InputShim.Down(KeyCode.R)) app.Command(SandboxCommand.AttitudeRollImaging);
             if (InputShim.Down(KeyCode.T)) app.Command(SandboxCommand.AttitudeTumble);
 
