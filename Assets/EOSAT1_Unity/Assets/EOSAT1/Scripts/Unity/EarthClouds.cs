@@ -243,6 +243,16 @@ namespace Eosat1
                 }
                 if (maskBytes == null)
                 {
+                    // decoding a 5760 x 2881 frame stalls the game for a second or more: in the headset
+                    // that freezes the picture (the headset shows its loading screen), so wait until
+                    // nobody is wearing it; the still map shows meanwhile
+                    bool told = false;
+                    while (UnityEngine.XR.XRSettings.isDeviceActive)
+                    {
+                        if (!told) Debug.Log("EOSAT-1 clouds: headset in use, the moving-cloud download waits");
+                        told = true;
+                        yield return new WaitForSecondsRealtime(2f);
+                    }
                     if (downloaded == 0 && app != null)
                         app.Say("Clouds: downloading NASA's moving clouds (" + names.Count + " frames, once; the still clouds show meanwhile)");
                     byte[] frameBytes;
