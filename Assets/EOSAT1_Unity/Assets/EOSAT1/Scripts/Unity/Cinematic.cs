@@ -46,7 +46,9 @@ namespace Eosat1
         /// <summary>While the film plays: how far out both solar panels are (0..1), or -1 for the simulation's own.</summary>
         public static float WingsOverride { get; private set; } = -1f;
         [Tooltip("Tumbling speed at the start, degrees per second.")]
-        public float tumbleSpeed = 140f;
+        public float tumbleSpeed = 260f;
+        [Tooltip("How hard the camera shakes and swings while the satellite tumbles (0 = steady).")]
+        [Range(0f, 2f)] public float rush = 1f;
 
         bool stop;
         float bars, black, titleAlpha;
@@ -185,6 +187,7 @@ namespace Eosat1
                 Quaternion tumble = space.satellite != null ? space.satellite.localRotation : Quaternion.identity;
                 Vector3 spinAxis = new Vector3(0.45f, 1f, 0.3f).normalized;
                 float lastT = 0f;
+                float wild = 1f, swing = 0f;
                 float t0 = Time.unscaledTime;
                 float rollStart = UnityEngine.Random.Range(-6f, 6f);
                 while (!stop)
@@ -216,6 +219,9 @@ namespace Eosat1
                         float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.33f, s1 * 0.62f, t));   // the spin dies away
                         Vector3 wobble = Quaternion.AngleAxis(t * 23f, Vector3.up) * spinAxis;
                         tumble = Quaternion.AngleAxis(tumbleSpeed * (1f - calm) * dt, wobble) * tumble;
+                        // a second, slower spin about another axis: chaotic, not a neat rotation
+                        tumble = Quaternion.AngleAxis(tumbleSpeed * 0.37f * (1f - calm) * dt, new Vector3(1f, -0.2f, 0.6f).normalized) * tumble;
+                        wild = 1f - calm;
                         Quaternion steady = SteadyAttitude(space, toSun, up, h);
                         float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.4f, s1 * 0.72f, t));
                         Attitude = Quaternion.Slerp(tumble, steady, settle);
@@ -227,15 +233,26 @@ namespace Eosat1
                     {
                         // 1  sunrise: low behind the satellite, along the Earth's edge towards the Sun
                         float k = Ease(t / s1);
-                        float d = Mathf.Lerp(30f, 13f, k);
-                        pos = S - h * d - up * Mathf.Lerp(3f, 0.8f, k) + side * Mathf.Lerp(5f, 2f, k);
+                        // while it tumbles: close in, wide lens, the camera swinging round it and shaking,
+                        // so the Earth and the stars rush past; it all calms as the Sun comes up
+                        float r = wild * rush;
+                        float d = Mathf.Lerp(30f, 13f, k) * Mathf.Lerp(1f, 0.45f, r);
+                        swing += 75f * r * Time.unscaledDeltaTime;
+                        Vector3 back = Quaternion.AngleAxis(swing, up) * h;
+                        Vector3 behind = Vector3.Slerp(h, back, r);
+                        pos = S - behind * d - up * Mathf.Lerp(3f, 0.8f, k) + side * Mathf.Lerp(5f, 2f, k);
+                        float n1 = Mathf.PerlinNoise(t * 6f, 0.3f) - 0.5f, n2 = Mathf.PerlinNoise(0.7f, t * 6f) - 0.5f, n3 = Mathf.PerlinNoise(t * 6f, 5.1f) - 0.5f;
+                        pos += (up * n1 + side * n2 + h * n3) * (1.2f * r);
                         // the Earth's edge is 22 deg below level from 500 km: aim there, where the Sun comes up
-                        Vector3 look = (S + h * 260f - up * 95f) - pos;
-                        rot = Quaternion.LookRotation(look, up) * Quaternion.Euler(0f, 0f, Mathf.Lerp(rollStart, 0f, k));
+                        Vector3 aimAt = Vector3.Lerp(S + h * 260f - up * 95f, S, r * 0.6f);
+                        rot = Quaternion.LookRotation(aimAt - pos, up)
+                              * Quaternion.Euler(n2 * 8f * r, n1 * 8f * r, Mathf.Lerp(rollStart, 0f, k) + n3 * 14f * r);
+                        if (camera != null) camera.fieldOfView = Mathf.Lerp(42f, 62f, r);
                     }
                     else if (t < s1 + s2)
                     {
                         // 2  orbit: a slow arc round the satellite, the Sun rim-lighting it
+                        if (camera != null) camera.fieldOfView = 42f;
                         float k = Ease((t - s1) / s2);
                         float ang = Mathf.Lerp(200f, 300f, k) * Mathf.Deg2Rad;
                         float r = Mathf.Lerp(8f, 4.2f, k);
