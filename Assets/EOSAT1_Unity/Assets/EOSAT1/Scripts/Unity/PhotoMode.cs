@@ -5,6 +5,9 @@
 //                 panel line, camera line, pointing arrow, orbit path, ground stations, imaging
 //                 strip, power per face); the link beam and mode badge hide while it lasts.
 //                 F12 again brings the panels back; the lines stay off until you turn them on.
+//   Alt + drag    (photo mode only) turn the satellite by hand for the picture: drag left/right
+//                 and up/down as you see it, Alt + wheel rolls it, Alt + 0 puts it back. Leaving
+//                 photo mode puts it back to its real attitude.
 //   Shift + F12   the SHOWCASE SET: about 20 pictures taken one after another by themselves -
 //                 the satellite from several angles, with its axes and lines, power per face,
 //                 the whole Earth, the satellite in eclipse, the satellite camera in colour,
@@ -42,6 +45,16 @@ namespace Eosat1
         /// <summary>The clean view (F12) is on.</summary>
         public static bool Clean { get { return clean; } }
         static bool clean, shooting;
+
+        /// <summary>Photo mode: Alt is held, so the mouse turns the satellite (not the view).</summary>
+        public static bool Grabbing
+        {
+            get { return clean && (InputShim.Held(KeyCode.LeftAlt) || InputShim.Held(KeyCode.RightAlt)); }
+        }
+        /// <summary>Photo mode: the satellite's extra turn by hand (in the scene's axes), applied by SpaceScene.</summary>
+        public static Quaternion Twist { get; private set; } = Quaternion.identity;
+        [Tooltip("Photo mode: degrees the satellite turns per pixel of Alt + drag.")]
+        public float turnPerPixel = 0.3f;
         /// <summary>True while the showcase set runs.</summary>
         public static bool Running { get; private set; }
 
@@ -90,7 +103,38 @@ namespace Eosat1
                 if (views != null) SetAll(false, false, false, false, false, false, false);
                 CubeSatModel.FacePowerView = false;
             }
-            else if (app != null) app.Say("Panels back. The lines and rings stay off: turn on the ones you want (VIEWS page, or G O P B U, Shift+G/O/P)");
+            else
+            {
+                Twist = Quaternion.identity;   // the satellite goes back to its real attitude
+                if (app != null) app.Say("Panels back. The lines and rings stay off: turn on the ones you want (VIEWS page, or G O P B U, Shift+G/O/P)");
+            }
+        }
+
+        /// <summary>Photo mode: Alt + drag turns the satellite (left/right and up/down as seen), Alt + wheel rolls it, Alt + 0 puts it back.</summary>
+        void TurnByHand()
+        {
+            if (!Grabbing || app.space == null) return;
+            if (InputShim.Down(KeyCode.Alpha0))
+            {
+                Twist = Quaternion.identity;
+                return;
+            }
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Transform scene = app.space.transform;
+            // the camera's axes, in the scene's own axes (the satellite's parent)
+            Vector3 up = scene.InverseTransformDirection(cam.transform.up);
+            Vector3 right = scene.InverseTransformDirection(cam.transform.right);
+            Vector3 fwd = scene.InverseTransformDirection(cam.transform.forward);
+            Quaternion turn = Quaternion.identity;
+            if (InputShim.MouseHeld(0) || InputShim.MouseHeld(1))
+            {
+                Vector2 d = InputShim.MouseDelta();
+                turn = Quaternion.AngleAxis(-d.x * turnPerPixel, up) * Quaternion.AngleAxis(d.y * turnPerPixel, right);
+            }
+            float wheel = InputShim.Scroll();
+            if (Mathf.Abs(wheel) > 0.001f) turn = Quaternion.AngleAxis(wheel * 8f, fwd) * turn;
+            Twist = (turn * Twist).normalized;
         }
 
         static string RootFolder()
@@ -109,6 +153,7 @@ namespace Eosat1
                 if (InputShim.Down(KeyCode.Escape)) stop = true;
                 return;
             }
+            if (clean) TurnByHand();
             if (!InputShim.Down(KeyCode.F12)) return;
             bool shift = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
             if (shift) StartCoroutine(Showcase());

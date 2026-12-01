@@ -126,6 +126,7 @@ namespace Eosat1
             if (!VrPreview.Headset && cameraTransform != null && target != null)
             {
                 bool blocked = HudStyle.PointerBlocked;
+                blocked = blocked || PhotoMode.Grabbing;   // photo mode: Alt + drag turns the satellite instead
                 float scroll = WheelBusy || blocked ? 0f : InputShim.Scroll();
                 if (InputShim.MouseDown(0) || InputShim.MouseDown(1)) dragging = !blocked;
                 else if (!InputShim.MouseHeld(0) && !InputShim.MouseHeld(1)) dragging = false;
