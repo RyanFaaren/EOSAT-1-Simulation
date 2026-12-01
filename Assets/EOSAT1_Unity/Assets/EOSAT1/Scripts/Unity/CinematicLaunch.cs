@@ -199,6 +199,11 @@ namespace Eosat1
 
         /// <summary>The camera's field of view for this frame (Frame sets it), degrees.</summary>
         public float Fov { get; private set; } = 40f;
+        /// <summary>For the headset (CinematicVr): which shot, where to stand, what to face, a steady drift (m/s).</summary>
+        public int Shot { get; private set; }
+        public Vector3 VrEye { get; private set; }
+        public Vector3 VrLook { get; private set; }
+        public Vector3 VrDrift { get; private set; }
 
         /// <summary>
         /// One frame of the launch at film time t (0..Seconds): animates the rocket and returns the
@@ -277,8 +282,13 @@ namespace Eosat1
             Vector3 nozzle = S - a * (StackBottom + 0.5f);
             shake = 0f;
             Fov = 40f;
+            VrDrift = Vector3.zero;
             if (t < 5f)
             {
+                Shot = 0;   // by the flame end of the rocket, rising slowly up its side
+                VrEye = nozzle + a * 6f + side * 20f + fwd * 4f;
+                VrLook = S - a * 35f;
+                VrDrift = a * 3f;
                 // the countdown: a slow crane up the length of the rocket, standing silent
                 float k = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-5f, 5f, t));
                 pos = S - a * Mathf.Lerp(StackBottom - 6f, 4f, k) + side * Mathf.Lerp(30f, 24f, k) + fwd * 9f;
@@ -289,6 +299,10 @@ namespace Eosat1
             }
             else if (t < 8.2f)
             {
+                Shot = 1;   // beside the flame as it lights; the rocket climbs away (you drift back, steadily)
+                VrEye = nozzle - a * 4f + side * 26f;
+                VrLook = S - a * 40f;
+                VrDrift = -a * 11f;
                 // liftoff: from a camera low by the plume, the rocket pulling away from it, faster and faster
                 float k = t - 5f;
                 pos = nozzle - a * (8f + 2.2f * k * k * k) + side * 26f + fwd * 6f;
@@ -299,6 +313,9 @@ namespace Eosat1
             }
             else if (t < 12.6f)
             {
+                Shot = 2;   // standing on the rocket's side halfway down: look down past the flame at the Earth
+                VrEye = nozzle + a * 36f + side * 6f;
+                VrLook = nozzle - a * 40f;
                 // on board, looking down the rocket's side past the flame at the Earth: a dolly zoom
                 // (the camera slides in as the lens widens) keeps the rocket the same size while the
                 // Earth falls away into the distance
@@ -312,6 +329,9 @@ namespace Eosat1
             }
             else if (t < 16.2f)
             {
+                Shot = 3;   // off to the side of the join, as the first stage drops away
+                VrEye = S - a * 29f + side * 17f + fwd * 4f;
+                VrLook = S - a * 26f;
                 // staging: close on the join between the stages as the first stage drops away
                 float k = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12.6f, 16.2f, t));
                 pos = S - a * Mathf.Lerp(30f, 34f, k) + side * Mathf.Lerp(18f, 22f, k) + fwd * 5f;
@@ -321,6 +341,9 @@ namespace Eosat1
             }
             else if (t < 19f)
             {
+                Shot = 4;   // on the upper stage: look down at its pale flame and the spent stage falling away
+                VrEye = S - a * 12f + side * 5.5f;
+                VrLook = S - a * 60f;
                 // on board the upper stage, looking down past its pale flame at the spent first stage
                 // tumbling away towards the Earth, which falls away again (another dolly zoom)
                 float k = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(16.2f, 19f, t));
@@ -333,6 +356,9 @@ namespace Eosat1
             }
             else if (t < 24f)
             {
+                Shot = 5;   // ahead and to the side of the nose as it splits
+                VrEye = S + a * 18f + side * 16f + fwd * 4f;
+                VrLook = S + a * 5f;
                 // the nose: ahead and to the side as it splits
                 float k = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(19f, 24f, t));
                 pos = S + a * Mathf.Lerp(28f, 18f, k) + side * Mathf.Lerp(24f, 17f, k) + fwd * 4f;
@@ -341,6 +367,9 @@ namespace Eosat1
             }
             else
             {
+                Shot = 6;   // right by the satellites: the rideshares float off past you
+                VrEye = S - a * 2.5f + side * 6.5f + fwd * 2f;
+                VrLook = S;
                 // coast and the deploy countdown: by the upper stage, the other satellites pushed off
                 // first, EOSAT-1 on top waiting its turn
                 float k = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(24f, Seconds - Pre, t));

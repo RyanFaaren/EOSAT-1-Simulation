@@ -12,9 +12,10 @@
 //      title comes up: EOSAT-1
 //   then the bars slide away and everything is put back: the camera, time, speed, overlays.
 //
-// All panels, lines and rings are hidden while it plays (as F12's photo mode). Laptop screen only:
-// with the headset on (or its F9 preview) it says so instead, since flying someone's view about
-// would make them sick. F6 again or Esc stops it. Function keys on some laptops need Fn: the
+// All panels, lines and rings are hidden while it plays (as F12's photo mode). With the headset on
+// it plays in the headset as a run of places to stand with fades between them (CinematicVr), since
+// flying someone's view about would make them sick. F6 again or Esc stops it (in the headset:
+// click either thumbstick in). Function keys on some laptops need Fn: the
 // control bar's MORE section has a Cinematic button too.
 //
 // It is also the loading screen: each time the simulation scene opens (from the main menu's Start,
@@ -78,6 +79,7 @@ namespace Eosat1
         bool preparing;
         GUIStyle loadStyle;
         CinematicVoice voiceMan;
+        CinematicVr vrFilm;   // the headset version (places to stand, fades between them)
         CinematicTension tension;
         float bars, black, titleAlpha;
         AudioSource audioSource;
@@ -124,7 +126,7 @@ namespace Eosat1
             while (Time.unscaledTime < until) yield return null;
             int guard = 0;
             while ((app == null || app.space == null || app.space.earth == null) && guard++ < 300) yield return null;
-            if (app == null || Active || VrPreview.Headset || !playAsIntro) yield break;
+            if (app == null || Active || !playAsIntro) yield break;
             Intro = true;
             Play();
             if (!Active) Intro = false;
@@ -136,6 +138,7 @@ namespace Eosat1
             if (Active)
             {
                 if (InputShim.Down(KeyCode.Escape) || InputShim.Down(KeyCode.F6)) stop = true;
+                if (vrFilm != null && CinematicVr.SkipPressed()) stop = true;
                 if (Intro && (InputShim.Down(KeyCode.Space) || InputShim.Down(KeyCode.Return) || InputShim.MouseDown(0))) stop = true;
                 return;
             }
@@ -146,11 +149,6 @@ namespace Eosat1
         public void Play()
         {
             if (Active) { stop = true; return; }
-            if (VrPreview.Headset)
-            {
-                app.Say("The cinematic plays on the laptop screen: take the headset off (or F9 to leave the preview) and press F6");
-                return;
-            }
             StartCoroutine(Run());
         }
 
@@ -167,6 +165,17 @@ namespace Eosat1
             }
             Transform cam = desk.cameraTransform;
             Camera camera = cam.GetComponent<Camera>();
+            vrFilm = null;
+            if (VrPreview.Headset)
+            {
+                vrFilm = CinematicVr.Begin();
+                if (vrFilm == null)
+                {
+                    app.Say("The cinematic needs the VR rig in the headset");
+                    yield break;
+                }
+                camera = null;   // the laptop camera isn't the one you see through: leave it be
+            }
             Active = true;
             preparing = true;
             stop = false;
@@ -203,7 +212,7 @@ namespace Eosat1
                 {
                     voiceMan.Prepare();
                     float waitUntil = Time.unscaledTime + 12f;
-                    while (voiceMan.Busy && Time.unscaledTime < waitUntil && !stop) yield return null;
+                    while (voiceMan.Busy && Time.unscaledTime < waitUntil && !stop) { VrOverlay(); yield return null; }
                 }
                 float s1 = shotSeconds * Mathf.Max(1f, tumbleShots), s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
 
@@ -326,17 +335,19 @@ namespace Eosat1
                         Quaternion lrot;
                         float shake;
                         launch.Frame(tl, ldt, Sl, nose, upl, sidel, out lpos, out lrot, out shake);
+                        if (vrFilm != null) vrFilm.Shot(launch.Shot, launch.VrEye, launch.VrLook, launch.VrDrift, tl);
                         float a1 = Mathf.PerlinNoise(tl * 13f, 1.1f) - 0.5f, a2 = Mathf.PerlinNoise(4.2f, tl * 13f) - 0.5f, a3 = Mathf.PerlinNoise(tl * 11f, 8.3f) - 0.5f;
                         lpos += (upl * a1 + sidel * a2 + nose * a3) * (1.4f * shake);
                         lrot *= Quaternion.Euler(a1 * 3f * shake, a2 * 3f * shake, a3 * 4f * shake);
                         if (camera != null) camera.fieldOfView = launch.Fov;
-                        cam.SetPositionAndRotation(lpos, lrot);
+                        if (vrFilm == null) cam.SetPositionAndRotation(lpos, lrot);
                         launch.Sound(gameObject, tl, launchVolume);
                         voiceMan.Tick(gameObject, tl, voiceVolume);
                         hudCountdown = launch.Countdown(tl);
                         hudCaption = launch.Caption(tl, out hudCaptionAlpha);
                         hudTelemetry = launch.Telemetry(tl);
                         lastT = 0f;
+                        VrOverlay();
                         yield return null;
                         continue;
                     }
@@ -432,8 +443,9 @@ namespace Eosat1
                             pos = mid - h * Mathf.Lerp(16f, 11f, pk) + side * Mathf.Lerp(7f, 5f, pk) - up * 1.5f + up * (n0 * 0.06f);
                             rot = Quaternion.LookRotation(mid - pos, up) * Quaternion.Euler(0f, 0f, rollStart * 0.5f + n0 * 0.6f);
                             if (camera != null) camera.fieldOfView = 38f;
-                            cam.SetPositionAndRotation(pos, rot);
+                            if (vrFilm == null) cam.SetPositionAndRotation(pos, rot);
                             if (audioSource != null) audioSource.volume = musicVolume * (1f - black * 0.7f);
+                            VrOverlay();
                             yield return null;
                             continue;
                         }
@@ -485,8 +497,23 @@ namespace Eosat1
                         Vector3 horizon = S + h * Mathf.Lerp(0f, 900f, e) - up * Mathf.Lerp(0f, 260f, e);
                         rot = Quaternion.LookRotation(horizon - pos, up);
                     }
-                    cam.SetPositionAndRotation(pos, rot);
+                    if (vrFilm != null)
+                    {
+                        // the headset: three places to stand. Right in front of the tumbling satellite,
+                        // the sunrise beyond it; then off to its side as it steadies; then drifting
+                        // gently away from it.
+                        Vector3 awayV = (-h * 0.8f + side * 0.35f + up * 0.32f).normalized;
+                        if (t < s1) vrFilm.Shot(100, S - h * 4.5f + side * 1.2f - up * 0.3f, S, Vector3.zero, tl);
+                        else if (t < s1 + s2)
+                        {
+                            float a = 250f * Mathf.Deg2Rad;
+                            vrFilm.Shot(101, S + (h * Mathf.Cos(a) + side * Mathf.Sin(a)) * 4f + up * 1f, S, Vector3.zero, tl);
+                        }
+                        else vrFilm.Shot(102, S + awayV * 5f, S, awayV * 3f, tl);
+                    }
+                    else cam.SetPositionAndRotation(pos, rot);
                     if (audioSource != null) audioSource.volume = musicVolume * (1f - black * 0.7f);
+                    VrOverlay();
                     yield return null;
                 }
             }
@@ -494,6 +521,7 @@ namespace Eosat1
             {
                 if (audioSource != null) audioSource.Stop();
                 if (voiceMan != null) { voiceMan.Destroy(); voiceMan = null; }
+                if (vrFilm != null) { vrFilm.End(); vrFilm = null; }
                 if (tension != null) { tension.Destroy(); tension = null; }
                 HasAttitude = false;
                 WingsOverride = -1f;
@@ -503,7 +531,7 @@ namespace Eosat1
                 if (launch != null) { launch.Destroy(); launch = null; }
                 hudCountdown = hudCaption = hudTelemetry = null;
                 flash = 0f;
-                cam.SetPositionAndRotation(camPosWas, camRotWas);
+                if (camera != null || !VrPreview.Headset) cam.SetPositionAndRotation(camPosWas, camRotWas);
                 if (camera != null) camera.fieldOfView = fovWas;
                 if (jumped != 0.0 && app.ActiveFeed == FeedKind.Sandbox) app.JumpSeconds(-jumped);
                 app.SetSpeedIndex(speedWas);
@@ -520,6 +548,13 @@ namespace Eosat1
                 bars = 0f;
                 titleAlpha = 0f;
             }
+        }
+
+        /// <summary>The headset's fade, flash and floating words, from this frame's film state.</summary>
+        void VrOverlay()
+        {
+            if (vrFilm != null)
+                vrFilm.Overlay(black, flash, preparing, title, hudCountdown, hudCaption, hudCaptionAlpha, hudTelemetry, title, subtitle, titleAlpha);
         }
 
         /// <summary>
