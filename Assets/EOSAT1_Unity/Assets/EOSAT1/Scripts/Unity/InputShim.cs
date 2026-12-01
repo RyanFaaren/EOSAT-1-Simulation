@@ -196,6 +196,7 @@ namespace Eosat1
                 case KeyCode.F1: return Key.F1;
                 case KeyCode.F9: return Key.F9;
                 case KeyCode.F12: return Key.F12;
+                case KeyCode.F6: return Key.F6;
                 case KeyCode.LeftAlt: return Key.LeftAlt;
                 case KeyCode.RightAlt: return Key.RightAlt;
                 case KeyCode.BackQuote: return Key.Backquote;

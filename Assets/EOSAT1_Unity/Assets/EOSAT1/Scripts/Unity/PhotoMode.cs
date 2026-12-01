@@ -42,9 +42,9 @@ namespace Eosat1
         public float photoLoadSeconds = 4f;
 
         /// <summary>True while the on-screen panels are hidden (F12, or a showcase picture): they draw nothing.</summary>
-        public static bool HideUi { get { return clean || shooting; } }
+        public static bool HideUi { get { return clean || shooting || Cinematic.Active; } }
         /// <summary>The clean view (F12) is on.</summary>
-        public static bool Clean { get { return clean; } }
+        public static bool Clean { get { return clean || Cinematic.Active; } }   // the F6 cinematic is clean too
         static bool clean, shooting;
 
         /// <summary>Photo mode: Alt is held, so the mouse turns the satellite (not the view).</summary>
@@ -178,7 +178,7 @@ namespace Eosat1
                 return;
             }
             if (clean) TurnByHand();
-            HideFloor(clean);
+            HideFloor(clean || Cinematic.Active);
             if (!InputShim.Down(KeyCode.F12)) return;
             bool shift = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
             if (shift) StartCoroutine(Showcase());

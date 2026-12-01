@@ -141,7 +141,7 @@ namespace Eosat1
         void LateUpdate()
         {
             // camera (the headset owns the camera when one is active)
-            if (!VrPreview.Headset && cameraTransform != null && target != null)
+            if (!VrPreview.Headset && cameraTransform != null && target != null && !Cinematic.Active)   // F6 flies the camera itself
             {
                 bool blocked = HudStyle.PointerBlocked;
                 blocked = blocked || PhotoMode.Grabbing;   // photo mode: Alt + drag turns the satellite instead
@@ -195,7 +195,7 @@ namespace Eosat1
             }
 
             // back to the main menu (when the menu scene is in the build list)
-            if (InputShim.Down(KeyCode.Escape) && DesktopHud.EscapeFrame != Time.frameCount && !PhotoMode.Running   // Esc stops the showcase instead
+            if (InputShim.Down(KeyCode.Escape) && DesktopHud.EscapeFrame != Time.frameCount && !PhotoMode.Running && !Cinematic.Active   // Esc stops the showcase instead
                 && Application.CanStreamedLevelBeLoaded(MenuSettings.MenuSceneName))
             {
                 UnityEngine.SceneManagement.SceneManager.LoadScene(MenuSettings.MenuSceneName);
