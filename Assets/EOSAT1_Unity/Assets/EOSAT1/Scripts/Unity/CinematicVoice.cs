@@ -8,6 +8,12 @@
 // each call (Quindar tones, as NASA's loops have). Anywhere else, or if that fails, the countdown is
 // short beeps instead. Nothing here is needed: the film plays the same without it.
 //
+// Your own voice: put recordings in Assets/EOSAT1/Resources/EosatVoice/, named after the line they
+// replace (t10, t9 ... t1, liftoff, maxq, burnout, staging, ignition2, fairing, cutoff, rideshare,
+// deploy3, deploy2, deploy1, sep, rates, detumble, arrays; .wav or .mp3). Each one found is used
+// instead of the Windows voice, with the same radio sound. Lines you don't record stay as they are.
+// Cinematic's "Voice Pitch" makes the voice deeper and slower (below 1) or higher (above 1).
+//
 // CinematicTension: made-up sounds (no files): a slow heartbeat over a deep drone, with a faint
 // beating high whine, for the tumble (louder and faster the wilder it spins), and the bang of the
 // separation springs.
@@ -59,6 +65,8 @@ namespace Eosat1
         string dir;
         AudioSource src;
         AudioClip beep, beepLow;
+        /// <summary>Below 1: deeper and slower. Above 1: higher and quicker.</summary>
+        public float Pitch = 1f;
 
         /// <summary>Start recording the lines (Windows), if they aren't recorded already.</summary>
         public void Prepare()
@@ -142,6 +150,7 @@ namespace Eosat1
                 src.spatialBlend = 0f;
                 src.priority = 0;
             }
+            src.pitch = Mathf.Clamp(Pitch, 0.5f, 1.5f);
             AudioClip c = Load(key);
             if (c != null) { src.PlayOneShot(c, volume); return; }
             // no voice: beeps for the countdown and the liftoff
@@ -162,6 +171,28 @@ namespace Eosat1
             AudioClip c;
             if (clips.TryGetValue(key, out c)) return c;
             clips[key] = null;
+            int idx = Array.IndexOf(Keys, key);
+            AudioClip own = Resources.Load<AudioClip>("EosatVoice/" + key);   // your own recording
+            if (own != null)
+            {
+                try
+                {
+                    own.LoadAudioData();
+                    var raw = new float[own.samples * own.channels];
+                    if (raw.Length > 100 && own.GetData(raw, 0))
+                    {
+                        var mono = new float[own.samples];
+                        for (int i = 0; i < mono.Length; i++) mono[i] = raw[i * own.channels];
+                        float[] radio = Radio(mono, own.frequency, idx >= 0 && Tones[idx]);
+                        c = AudioClip.Create("EOSAT1 Voice (yours) " + key, radio.Length, 1, own.frequency, false);
+                        c.SetData(radio, 0);
+                        clips[key] = c;
+                        return c;
+                    }
+                }
+                catch (Exception) { }
+                return own;   // couldn't read it (e.g. set to stream): play it as it is
+            }
             if (dir == null) return null;
             try
             {

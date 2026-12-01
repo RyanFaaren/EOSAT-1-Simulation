@@ -60,6 +60,8 @@ namespace Eosat1
         [Tooltip("A launch commentator's voice (Windows' built-in voice; beeps elsewhere).")]
         public bool voice = true;
         [Range(0f, 1f)] public float voiceVolume = 0.9f;
+        [Tooltip("Below 1: a deeper, slower voice (0.85 is a low, unhurried drawl). Above 1: higher.")]
+        [Range(0.6f, 1.3f)] public float voicePitch = 0.86f;
         [Tooltip("The heartbeat and drone while the satellite tumbles.")]
         [Range(0f, 1f)] public float tensionVolume = 0.7f;
         [Tooltip("How long the tumble lasts before the Sun comes up and it steadies (times the shot length).")]
@@ -168,7 +170,7 @@ namespace Eosat1
                 if (app.paused && app.CanControlTime) app.TogglePause();
 
                 // ---- the commentator: Windows records the lines the first time (a few seconds, black screen)
-                voiceMan = new CinematicVoice();
+                voiceMan = new CinematicVoice { Pitch = voicePitch };
                 tension = new CinematicTension();
                 if (voice)
                 {
