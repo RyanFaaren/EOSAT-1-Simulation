@@ -51,6 +51,12 @@ namespace Eosat1
         [Range(0f, 2f)] public float rush = 1f;
 
         bool stop;
+        CinematicLaunch launch;
+        string hudCountdown, hudCaption, hudTelemetry;
+        float hudCaptionAlpha, flash;
+        GUIStyle hudBig, hudCap, hudTele;
+        [Tooltip("Loudness of the rocket's roar during the launch.")]
+        [Range(0f, 1f)] public float launchVolume = 0.6f;
         float bars, black, titleAlpha;
         AudioSource audioSource;
         AudioClip clip;
@@ -171,15 +177,20 @@ namespace Eosat1
                         yield return null;
                         yield return null;
                     }
-                    app.JumpSeconds(-80);   // back to before the Sun appears (at 10x: about 8 s in)
-                    jumped -= 80;
+                    // back far enough that the launch plays in the dark and the Sun comes up about 8 s
+                    // after the release (at 10x: 10 sim seconds per film second)
+                    float back = (CinematicLaunch.Seconds + 8f) * 10f;
+                    app.JumpSeconds(-back);
+                    jumped -= back;
                     yield return null;
                     yield return null;
                     SetSpeed(10f);
                 }
 
                 bool musicStarted = false;   // the music waits for the separation
-                Transform stage = BuildStage(space);
+                launch = new CinematicLaunch();
+                launch.Build(null);
+                Transform stage = launch.Root;
                 Light fill = BuildFill(space);
                 if (camera != null) camera.fieldOfView = 42f;
                 Transform sat = desk.target;
@@ -193,19 +204,72 @@ namespace Eosat1
                 float t0 = Time.unscaledTime;
                 float rollStart = UnityEngine.Random.Range(-6f, 6f);
                 // the separation from the rocket's upper stage: the stack drifts, a pause, then it lets go
-                float tSep = s1 * 0.22f;
+                float tSep = 0.05f;   // the launch (CinematicLaunch) ends with the release
                 bool separated = false;
                 Vector3 stageVel = Vector3.zero, stageSpinAxis = new Vector3(0.3f, 0.2f, 1f).normalized;
+                // on the rocket the satellite rides nose-first: its +Z (Unity +Y) along the way to the sunrise
                 Quaternion held = tumble;
+                {
+                    Vector3 S0 = sat.position, up0 = (S0 - space.earth.position).normalized;
+                    Vector3 sun0 = space.sunDisc != null ? (space.sunDisc.position - S0).normalized : sat.forward;
+                    Vector3 h0 = Vector3.ProjectOnPlane(sun0, up0);
+                    if (h0.sqrMagnitude > 1e-4f)
+                        held = Quaternion.FromToRotation(Vector3.up, space.transform.InverseTransformDirection(h0.normalized));
+                    tumble = held;
+                }
+                float L = CinematicLaunch.Seconds;
                 float kick = 0f;
                 while (!stop)
                 {
-                    float t = Time.unscaledTime - t0;
+                    float tl = Time.unscaledTime - t0;
+                    float t = tl - L;   // the film after the release
                     if (t > total + 2.5f) break;
 
-                    // fades: from black, bars in, title near the end, bars out
-                    black = 1f - Mathf.Clamp01(t / 2.5f);
-                    bars = Mathf.Clamp01(t / 2f) * (1f - Mathf.Clamp01((t - total) / 2f));
+                    // ---- the launch: countdown, liftoff, staging, fairing, deploy (CinematicLaunch)
+                    if (tl < L)
+                    {
+                        float ldt = Time.unscaledDeltaTime;
+                        bars = Mathf.Clamp01(tl / 2f);
+                        black = tl < 4.85f ? 1f : 0f;
+                        flash = Mathf.Clamp01(1f - (tl - 4.9f) / 0.6f) * (tl >= 4.9f ? 1f : 0f);
+                        Vector3 Sl = sat.position;
+                        Vector3 upl = (Sl - space.earth.position).normalized;
+                        Quaternion satWorldL = (space.satellite != null && space.satellite.parent != null ? space.satellite.parent.rotation : Quaternion.identity) * held;
+                        Vector3 nose = satWorldL * Vector3.up;
+                        Vector3 sidel = Vector3.Cross(upl, nose);
+                        if (sidel.sqrMagnitude < 1e-4f) sidel = Vector3.Cross(Vector3.forward, nose);
+                        sidel.Normalize();
+                        Attitude = held;
+                        HasAttitude = true;
+                        WingsOverride = 0f;
+                        if (stage != null && space.satellite != null)
+                            stage.SetPositionAndRotation(space.satellite.position + satWorldL * new Vector3(0f, -StageOffset, 0f), satWorldL);
+                        Vector3 lpos;
+                        Quaternion lrot;
+                        float shake;
+                        launch.Frame(tl, ldt, Sl, nose, upl, sidel, out lpos, out lrot, out shake);
+                        float a1 = Mathf.PerlinNoise(tl * 13f, 1.1f) - 0.5f, a2 = Mathf.PerlinNoise(4.2f, tl * 13f) - 0.5f, a3 = Mathf.PerlinNoise(tl * 11f, 8.3f) - 0.5f;
+                        lpos += (upl * a1 + sidel * a2 + nose * a3) * (1.4f * shake);
+                        lrot *= Quaternion.Euler(a1 * 3f * shake, a2 * 3f * shake, a3 * 4f * shake);
+                        if (camera != null) camera.fieldOfView = 40f;
+                        cam.SetPositionAndRotation(lpos, lrot);
+                        launch.Sound(gameObject, tl, launchVolume);
+                        hudCountdown = launch.Countdown(tl);
+                        hudCaption = launch.Caption(tl, out hudCaptionAlpha);
+                        hudTelemetry = launch.Telemetry(tl);
+                        lastT = 0f;
+                        yield return null;
+                        continue;
+                    }
+                    hudCountdown = null;
+                    hudCaption = null;
+                    hudTelemetry = null;
+                    flash = 0f;
+                    if (launch != null) launch.Sound(gameObject, tl, 0f);
+
+                    // fades: bars stay, title near the end, bars out
+                    black = 0f;
+                    bars = 1f - Mathf.Clamp01((t - total) / 2f);
                     titleAlpha = Mathf.Clamp01((t - (total - 6.5f)) / 2f) * (1f - Mathf.Clamp01((t - total) / 1.5f));
                     if (t > total) black = Mathf.Clamp01((t - total - 1f) / 1.5f);
 
@@ -339,6 +403,9 @@ namespace Eosat1
                 overlays.Restore(app, views);
                 foreach (GameObject g in temporary) if (g != null) Destroy(g);
                 temporary.Clear();
+                if (launch != null) { launch.Destroy(); launch = null; }
+                hudCountdown = hudCaption = hudTelemetry = null;
+                flash = 0f;
                 cam.SetPositionAndRotation(camPosWas, camRotWas);
                 if (camera != null) camera.fieldOfView = fovWas;
                 if (jumped != 0.0 && app.ActiveFeed == FeedKind.Sandbox) app.JumpSeconds(-jumped);
@@ -424,7 +491,7 @@ namespace Eosat1
         }
 
         // ------------------------------------------------------------------ the rocket stage and a fill light
-        const float StageOffset = 0.9f;   // from the satellite's centre to the stage's top origin (the ring touches its rear face), metres, along its -Z (Unity -Y)
+        const float StageOffset = 0.45f;   // from the satellite's centre to the stage's top origin (the ring touches its rear face), metres, along its -Z (Unity -Y)
         readonly System.Collections.Generic.List<GameObject> temporary = new System.Collections.Generic.List<GameObject>();
 
         /// <summary>The rocket's upper stage the satellite rides on: a dark cylinder with an adapter ring on top.</summary>
@@ -579,6 +646,38 @@ namespace Eosat1
             Fill(new Rect(0f, 0f, w, barH), Color.black);
             Fill(new Rect(0f, h - barH, w, barH), Color.black);
             if (black > 0.001f) Fill(new Rect(0f, 0f, w, h), new Color(0f, 0f, 0f, black));
+            if (flash > 0.001f) Fill(new Rect(0f, 0f, w, h), new Color(1f, 0.95f, 0.85f, flash * 0.85f));
+
+            // the launch webcast: countdown, event captions, mission time / speed / altitude
+            if (hudCountdown != null || hudCaption != null || hudTelemetry != null)
+            {
+                if (hudBig == null)
+                {
+                    hudBig = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+                    hudCap = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+                    hudTele = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+                }
+                hudBig.fontSize = Mathf.RoundToInt(h * 0.09f);
+                hudCap.fontSize = Mathf.RoundToInt(h * 0.03f);
+                hudTele.fontSize = Mathf.RoundToInt(h * 0.018f);
+                Color old = GUI.color;
+                if (hudCountdown != null)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, 0.92f);
+                    GUI.Label(new Rect(0f, h * 0.42f, w, h * 0.16f), hudCountdown, hudBig);
+                }
+                if (hudCaption != null && hudCaptionAlpha > 0.01f)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, hudCaptionAlpha);
+                    GUI.Label(new Rect(0f, h * 0.7f, w, h * 0.06f), hudCaption, hudCap);
+                }
+                if (hudTelemetry != null)
+                {
+                    GUI.color = new Color(0.85f, 0.92f, 1f, 0.9f);
+                    GUI.Label(new Rect(0f, h - barH * 0.5f - h * 0.02f, w, h * 0.04f), hudTelemetry, hudTele);
+                }
+                GUI.color = old;
+            }
 
             if (titleAlpha > 0.001f)
             {
