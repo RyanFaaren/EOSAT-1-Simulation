@@ -169,8 +169,8 @@ namespace Eosat1
                         yield return null;
                         yield return null;
                     }
-                    app.JumpSeconds(-50);   // back to just before the Sun appears
-                    jumped -= 50;
+                    app.JumpSeconds(-85);   // back to before the Sun appears (at 10x: about 8 s into the film)
+                    jumped -= 85;
                     yield return null;
                     yield return null;
                     SetSpeed(10f);
@@ -179,7 +179,7 @@ namespace Eosat1
                 StartMusic();
                 if (camera != null) camera.fieldOfView = 42f;
                 Transform sat = desk.target;
-                float s1 = shotSeconds * 1.45f, s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
+                float s1 = shotSeconds * 1.6f, s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
                 float total = s1 + s2 + s3;
                 // the tumble: a fast spin about a tilted axis that slowly wobbles
                 Quaternion tumble = space.satellite != null ? space.satellite.localRotation : Quaternion.identity;
@@ -213,14 +213,14 @@ namespace Eosat1
                     {
                         float dt = t - lastT;
                         lastT = t;
-                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.33f, s1 * 0.62f, t));   // the spin dies away
+                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.48f, s1 * 0.7f, t));   // the spin dies away once the Sun is up
                         Vector3 wobble = Quaternion.AngleAxis(t * 23f, Vector3.up) * spinAxis;
                         tumble = Quaternion.AngleAxis(tumbleSpeed * (1f - calm) * dt, wobble) * tumble;
                         Quaternion steady = SteadyAttitude(space, toSun, up, h);
-                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.4f, s1 * 0.72f, t));
+                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.5f, s1 * 0.8f, t));
                         Attitude = Quaternion.Slerp(tumble, steady, settle);
                         HasAttitude = true;
-                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.7f, s1 * 0.98f, t));
+                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.78f, s1 * 1.0f, t));
                     }
 
                     if (t < s1)
@@ -365,83 +365,101 @@ namespace Eosat1
             app.SetSpeedIndex(best);
         }
 
-        // ------------------------------------------------------------------ the organ
-        // A slow church-organ swell in A minor (A - F - C - G, then a held A), made from sine waves:
-        // each note with its octave and fifth above (organ "stops"), a slow swell in and out, and a
-        // soft echo. Generated once, the first time.
-        void StartMusic()
-        {
-            if (!music) return;
-            if (audioSource == null)
-            {
-                audioSource = gameObject.AddComponent<AudioSource>();
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-                audioSource.loop = false;
-            }
-            if (musicClip != null)
-            {
-                audioSource.clip = musicClip;
-                audioSource.time = Mathf.Clamp(musicStartSeconds, 0f, Mathf.Max(0f, musicClip.length - 1f));
-            }
-            else
-            {
-                if (clip == null) clip = MakeOrgan(shotSeconds * 3.2f + 3f);
-                audioSource.clip = clip;
-            }
-            audioSource.volume = 0f;
-            audioSource.Play();
-        }
-
-        static AudioClip MakeOrgan(float seconds)
+        // ------------------------------------------------------------------ the score
+        // An original piece, written for this film, for the mood of a tense launch-and-separation scene:
+        //   the build (black to sunrise): a low drone, a clock ticking each second, a repeated pulsing
+        //     note, and an organ cluster gathering note by note, louder and denser, more and more urgent
+        //   the cut: everything stops dead as the Sun comes over the edge - the silence of space - with
+        //     only a faint high shimmer
+        //   the calm (the satellite steadies, the panels open, the orbit): a soft, warm organ chord
+        //     swelling, moving to a brighter one, and a long open chord under the title, fading away
+        // Sine-wave organ voices (fundamental, octave, twelfth, two octaves) with a slow tremulant and a
+        // hall echo. Generated once per run.
+        static AudioClip MakeScore(float seconds, float cut, float shot1End, float shot2End)
         {
             const int rate = 44100;
             int n = Mathf.Max(rate, (int)(seconds * rate));
             var data = new float[n];
-            // chords (roots and their notes, Hz), each held for a quarter of the length, the last longer
-            float[][] chords =
+
+            // ---- the build
+            Tone(data, rate, 55.00f, 0f, cut, 0.10f, 0.30f, 2.5f, 0.03f, true);     // low A drone
+            Tone(data, rate, 110.00f, cut * 0.2f, cut, 0.03f, 0.22f, 1.5f, 0.03f, true);
+            for (float tk = 1f; tk < cut - 0.2f; tk += 1f)                        // the clock
+                Click(data, rate, tk, 0.10f + 0.18f * tk / cut);
+            float[] cluster = { 220.00f, 261.63f, 329.63f, 392.00f, 493.88f, 587.33f };   // A C E G B D, entering one by one
+            for (int i = 0; i < cluster.Length; i++)
             {
-                new[] { 110.00f, 130.81f, 164.81f, 220.00f },   // A minor
-                new[] { 87.31f, 110.00f, 130.81f, 174.61f },    // F major
-                new[] { 65.41f, 130.81f, 164.81f, 196.00f },    // C major
-                new[] { 98.00f, 123.47f, 146.83f, 196.00f },    // G major
-                new[] { 55.00f, 110.00f, 164.81f, 220.00f },    // A, open and low
-            };
-            float[] starts = { 0f, 0.2f, 0.4f, 0.6f, 0.78f };
-            for (int c = 0; c < chords.Length; c++)
-            {
-                int a = (int)(starts[c] * n);
-                int b = c + 1 < starts.Length ? (int)(starts[c + 1] * n) + rate : n;   // a second of overlap
-                b = Mathf.Min(b, n);
-                int len = b - a;
-                foreach (float f in chords[c])
-                {
-                    double w = 2.0 * Math.PI * f / rate;
-                    for (int i = 0; i < len; i++)
-                    {
-                        float x = (float)i / len;
-                        float env = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(x / 0.35f)) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((1f - x) / 0.3f));
-                        double ph = w * i;
-                        float s = (float)(Math.Sin(ph) * 0.6 + Math.Sin(ph * 2.0) * 0.25 + Math.Sin(ph * 3.0) * 0.12 + Math.Sin(ph * 4.0) * 0.06);
-                        s *= 1f + 0.04f * Mathf.Sin((float)(i * 2.0 * Math.PI * 5.5 / rate));   // a slight tremulant
-                        data[a + i] += s * env * 0.11f;
-                    }
-                }
+                float start = cut * (0.12f + 0.13f * i);
+                Tone(data, rate, cluster[i], start, cut, 0.02f, 0.16f, 1.2f, 0.03f, true);
             }
-            // a soft echo, as in a big hall
-            int delay = (int)(0.37f * rate);
-            for (int i = delay; i < n; i++) data[i] += data[i - delay] * 0.28f;
-            // gentle overall fade in and out, and no clipping
+            for (float tp = cut * 0.3f; tp < cut - 0.05f; tp += 0.25f)          // a pulsing repeated note, building
+            {
+                float k = (tp - cut * 0.3f) / (cut * 0.7f);
+                Tone(data, rate, 880f, tp, Mathf.Min(tp + 0.16f, cut), 0.03f + 0.12f * k, 0.03f + 0.12f * k, 0.01f, 0.06f, true);
+                if (tp > cut * 0.6f) Tone(data, rate, 659.26f, tp + 0.125f, Mathf.Min(tp + 0.27f, cut), 0.05f * k, 0.05f * k, 0.01f, 0.06f, true);
+            }
+
+            // ---- the cut: the silence of space, and a faint high shimmer
+            Tone(data, rate, 1318.5f, cut + 0.4f, cut + 5.5f, 0.0f, 0.025f, 1.5f, 2f, false);
+
+            // ---- the calm
+            float c1 = cut + 1.6f;
+            foreach (float f in new[] { 87.31f, 130.81f, 220.00f, 261.63f, 392.00f })       // F, warm and open
+                Tone(data, rate, f, c1, shot1End + 1.2f, 0.0f, 0.11f, 3f, 1.5f, true);
+            foreach (float f in new[] { 65.41f, 196.00f, 329.63f, 392.00f, 587.33f })      // C, brighter
+                Tone(data, rate, f, shot1End, shot2End + 1.2f, 0.0f, 0.12f, 2.5f, 1.5f, true);
+            foreach (float f in new[] { 55.00f, 164.81f, 261.63f, 329.63f, 493.88f, 659.26f })   // A, long and open, under the title
+                Tone(data, rate, f, shot2End, seconds, 0.0f, 0.13f, 3f, 3.5f, true);
+
+            // a hall echo
+            int delay = (int)(0.41f * rate);
+            for (int i = delay; i < n; i++) data[i] += data[i - delay] * 0.3f;
+            // normalise, and a short fade at the very end
             float peak = 0.001f;
             for (int i = 0; i < n; i++) peak = Mathf.Max(peak, Mathf.Abs(data[i]));
             for (int i = 0; i < n; i++)
             {
                 float x = (float)i / n;
-                data[i] = data[i] / peak * 0.8f * Mathf.Clamp01(x / 0.08f) * Mathf.Clamp01((1f - x) / 0.06f);
+                data[i] = data[i] / peak * 0.85f * Mathf.Clamp01((1f - x) / 0.04f);
             }
-            AudioClip ac = AudioClip.Create("EOSAT1 Cinematic Organ", n, 1, rate, false);
+            AudioClip ac = AudioClip.Create("EOSAT1 Cinematic Score", n, 1, rate, false);
             ac.SetData(data, 0);
             return ac;
+        }
+
+        /// <summary>One held note from start to end (s): its loudness grows from amp0 to amp1 across it, with attack and release (s).</summary>
+        static void Tone(float[] data, int rate, float f, float start, float end, float amp0, float amp1, float attack, float release, bool organ)
+        {
+            int a = Mathf.Clamp((int)(start * rate), 0, data.Length), b = Mathf.Clamp((int)(end * rate), 0, data.Length);
+            int len = b - a;
+            if (len <= 0) return;
+            double w = 2.0 * Math.PI * f / rate;
+            int att = Mathf.Max(1, (int)(attack * rate)), rel = Mathf.Max(1, (int)(release * rate));
+            for (int i = 0; i < len; i++)
+            {
+                float x = (float)i / len;
+                float amp = Mathf.Lerp(amp0, amp1, x * x);
+                float env = Mathf.Clamp01((float)i / att) * Mathf.Clamp01((float)(len - i) / rel);
+                double ph = w * i;
+                float v = organ
+                    ? (float)(Math.Sin(ph) * 0.62 + Math.Sin(ph * 2.0) * 0.24 + Math.Sin(ph * 3.0) * 0.1 + Math.Sin(ph * 4.0) * 0.05)
+                    : (float)Math.Sin(ph);
+                v *= 1f + 0.05f * Mathf.Sin((float)(i * 2.0 * Math.PI * 5.2 / rate));   // tremulant
+                data[a + i] += v * amp * env;
+            }
+        }
+
+        /// <summary>A short, dry clock tick at time t (s).</summary>
+        static void Click(float[] data, int rate, float t, float amp)
+        {
+            int a = (int)(t * rate), len = (int)(0.03f * rate);
+            var rnd = new System.Random(a);
+            for (int i = 0; i < len && a + i < data.Length; i++)
+            {
+                float env = Mathf.Exp(-i / (0.004f * rate));
+                float noise = (float)(rnd.NextDouble() * 2.0 - 1.0);
+                data[a + i] += (noise * 0.6f + Mathf.Sin(i * 2f * Mathf.PI * 2200f / rate) * 0.4f) * env * amp;
+            }
         }
 
         // ------------------------------------------------------------------ bars and title
