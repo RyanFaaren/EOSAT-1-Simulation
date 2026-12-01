@@ -314,7 +314,6 @@ namespace Eosat1
             }
             shownMy = Mathf.Lerp(shownMy, (float)s.WingMinusY.EffectiveFraction, k);
             shownPy = Mathf.Lerp(shownPy, (float)s.WingPlusY.EffectiveFraction, k);
-            if (Cinematic.WingsOverride >= 0f) shownMy = shownPy = Cinematic.WingsOverride;   // F6: the film unfolds them
 
             // antenna: the deploy state, or the truth field when the frame has it
             bool jammed = s.Antenna.Present && s.Antenna.State == DeployState.Jammed;

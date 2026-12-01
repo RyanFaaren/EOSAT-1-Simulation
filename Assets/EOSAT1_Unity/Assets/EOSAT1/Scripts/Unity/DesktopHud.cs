@@ -335,8 +335,6 @@ namespace Eosat1
             source.Text = delegate { return app.ActiveFeed == FeedKind.Tcp ? "Live link" : app.ActiveFeed == FeedKind.Replay ? "Replay" : "Sandbox"; };
             Add(more, "Hide panels", "F12", "Hide every panel and button for a clean picture (use the Snipping Tool, Win + Shift + S). F12 brings them back. Shift+F12 takes a whole showcase set of pictures by itself.",
                 delegate { PhotoMode pm = Find<PhotoMode>(); if (pm != null) pm.ToggleClean(); });
-            Add(more, "Cinematic", "F6", "A 35-second film: sunrise over the Earth's edge behind the satellite, an orbit round it, then a pull-back to the curved Earth, with music. F6 or Esc stops it.",
-                delegate { Cinematic c = Find<Cinematic>(); if (c != null) c.Play(); });
             Add(more, "All controls", "F1", "Open the help card: every key and what it does, page by page.", delegate { ToggleHelp(); });
             Add(more, "Main menu", "Esc", "Leave the simulation and go back to the mission control room.", delegate { LeaveToMenu(); });
         }
@@ -796,7 +794,6 @@ namespace Eosat1
                         "I", "bands: colour / infrared / NDVI",
                         "Shift+C", "real satellite photos on / off",
                         "F12", "hide all panels (for a snip); again: back",
-                        "F6", "cinematic: sunrise, orbit, pull-back (35 s)",
                         "B", "camera line and footprint" },
                 new[] { "ON THE EARTH", "1",
                         "9", "clouds",
