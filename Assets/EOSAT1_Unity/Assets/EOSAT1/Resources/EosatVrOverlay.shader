@@ -7,6 +7,7 @@ Shader "EOSAT1/VrOverlay"
         _MainTex ("Font texture (white = none)", 2D) = "white" {}
         _Color ("Tint", Color) = (1, 1, 1, 1)
         _UseVertexColor ("Use vertex colour (text)", Float) = 0
+        _TexColor ("Use the texture's colour (a video screen)", Float) = 0
     }
     SubShader
     {
@@ -24,7 +25,7 @@ Shader "EOSAT1/VrOverlay"
             sampler2D _MainTex;
             float4 _MainTex_ST;
             float4 _Color;
-            float _UseVertexColor;
+            float _UseVertexColor, _TexColor;
             struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR; UNITY_VERTEX_OUTPUT_STEREO };
             v2f vert (appdata v)
@@ -42,7 +43,9 @@ Shader "EOSAT1/VrOverlay"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 fixed4 c = lerp(fixed4(1, 1, 1, 1), i.color, _UseVertexColor) * _Color;
-                c.a *= tex2D(_MainTex, i.uv).a;
+                fixed4 t = tex2D(_MainTex, i.uv);
+                c.rgb *= lerp(fixed3(1, 1, 1), t.rgb, _TexColor);
+                c.a *= lerp(t.a, 1.0, _TexColor);
                 return c;
             }
             ENDCG

@@ -195,6 +195,44 @@ namespace Eosat1
             tm.color = new Color(1f, 1f, 1f, alpha);
         }
 
+        Transform screen;
+        Material screenMat;
+
+        /// <summary>A cinema screen 6 m wide, 4.5 m in front of you, showing tex (null = gone).</summary>
+        public void Screen(Texture tex, float alpha)
+        {
+            if (tex == null || alpha <= 0.001f)
+            {
+                if (screen != null) screen.gameObject.SetActive(false);
+                return;
+            }
+            if (screen == null)
+            {
+                Shader sh = Shader.Find("EOSAT1/VrOverlay");
+                if (sh == null) return;
+                GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                Collider c = q.GetComponent<Collider>();
+                if (c != null) UnityEngine.Object.Destroy(c);
+                q.name = "Film screen";
+                q.layer = ViewDirector.HiddenFromSatCameraLayer;
+                q.transform.SetParent(root.transform, false);
+                screenMat = new Material(sh) { name = "EOSAT1 Film Screen", renderQueue = 4005 };
+                screenMat.SetFloat("_TexColor", 1f);
+                q.GetComponent<MeshRenderer>().sharedMaterial = screenMat;
+                screen = q.transform;
+                Vector3 up = rig.transform.up;
+                Vector3 flat = Vector3.ProjectOnPlane(head.forward, up);
+                if (flat.sqrMagnitude < 1e-4f) flat = Vector3.ProjectOnPlane(head.up, up);
+                flat.Normalize();
+                screen.position = head.position + flat * 4.5f;
+                screen.rotation = Quaternion.LookRotation(flat, up);
+                screen.localScale = new Vector3(6f, 6f * 9f / 16f, 1f);
+            }
+            screen.gameObject.SetActive(true);
+            screenMat.SetTexture("_MainTex", tex);
+            screenMat.SetColor("_Color", new Color(1f, 1f, 1f, alpha));
+        }
+
         /// <summary>Either thumbstick clicked in: skip the film.</summary>
         public static bool SkipPressed()
         {
@@ -222,6 +260,7 @@ namespace Eosat1
             if (root != null) UnityEngine.Object.Destroy(root);
             if (fadeMat != null) UnityEngine.Object.Destroy(fadeMat);
             if (textMat != null) UnityEngine.Object.Destroy(textMat);
+            if (screenMat != null) UnityEngine.Object.Destroy(screenMat);
         }
     }
 }

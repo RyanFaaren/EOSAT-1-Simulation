@@ -79,7 +79,15 @@ namespace Eosat1
         bool preparing;
         GUIStyle loadStyle;
         CinematicVoice voiceMan;
-        CinematicVr vrFilm;   // the headset version (places to stand, fades between them)
+        CinematicVr vrFilm;
+        [Tooltip("Real launch footage to open the film (empty = Resources/EosatLaunchFootage, see CinematicFootage.cs).")]
+        public UnityEngine.Video.VideoClip launchFootage;
+        public bool useFootage = true;
+        [Tooltip("How many seconds from the start of the footage to show.")]
+        public float footageSeconds = 9f;
+        [Range(0f, 1f)] public float footageVolume = 0.8f;
+        CinematicFootage footage;
+        float footageAlpha;   // the headset version (places to stand, fades between them)
         CinematicTension tension;
         float bars, black, titleAlpha;
         AudioSource audioSource;
@@ -214,6 +222,38 @@ namespace Eosat1
                     float waitUntil = Time.unscaledTime + 12f;
                     while (voiceMan.Busy && Time.unscaledTime < waitUntil && !stop) { VrOverlay(); yield return null; }
                 }
+                // ---- real launch footage first (if the clip is there): its opening seconds, then the film
+                UnityEngine.Video.VideoClip clipF = launchFootage != null ? launchFootage : CinematicFootage.FindClip();
+                if (useFootage && clipF != null && !stop)
+                {
+                    footage = new CinematicFootage();
+                    footage.Start(gameObject, clipF);
+                    float readyBy = Time.unscaledTime + 8f;
+                    while (!footage.Ready && !footage.Failed && Time.unscaledTime < readyBy && !stop) { VrOverlay(); yield return null; }
+                    if (footage.Ready && !stop)
+                    {
+                        footage.Play();
+                        preparing = false;
+                        float len = Mathf.Min(footageSeconds, (float)clipF.length);
+                        float f0 = Time.unscaledTime;
+                        while (!stop && !footage.Failed && Time.unscaledTime - f0 < len)
+                        {
+                            float fk = Time.unscaledTime - f0;
+                            footageAlpha = Mathf.Clamp01(fk / 0.6f) * Mathf.Clamp01((len - fk) / 1.2f);
+                            footage.Volume(footageAlpha * footageVolume);
+                            bars = Mathf.Clamp01(fk / 1.5f);
+                            if (vrFilm != null) vrFilm.Screen(footage.Texture, footageAlpha);
+                            VrOverlay();
+                            yield return null;
+                        }
+                    }
+                    footageAlpha = 0f;
+                    if (vrFilm != null) vrFilm.Screen(null, 0f);
+                    footage.Destroy();
+                    footage = null;
+                    preparing = true;
+                }
+
                 float s1 = shotSeconds * Mathf.Max(1f, tumbleShots), s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
 
                 // ---- the sunrise: in Sandbox, move time to just before the end of an eclipse
@@ -522,6 +562,8 @@ namespace Eosat1
                 if (audioSource != null) audioSource.Stop();
                 if (voiceMan != null) { voiceMan.Destroy(); voiceMan = null; }
                 if (vrFilm != null) { vrFilm.End(); vrFilm = null; }
+                if (footage != null) { footage.Destroy(); footage = null; }
+                footageAlpha = 0f;
                 if (tension != null) { tension.Destroy(); tension = null; }
                 HasAttitude = false;
                 WingsOverride = -1f;
@@ -781,6 +823,19 @@ namespace Eosat1
             Fill(new Rect(0f, h - barH, w, barH), Color.black);
             if (black > 0.001f) Fill(new Rect(0f, 0f, w, h), new Color(0f, 0f, 0f, black));
             if (flash > 0.001f) Fill(new Rect(0f, 0f, w, h), new Color(1f, 0.95f, 0.85f, flash * 0.85f));
+
+            // the real launch footage at the start, between the bars
+            if (footageAlpha > 0.001f && footage != null && footage.Texture != null)
+            {
+                Color was = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, footageAlpha);
+                GUI.DrawTexture(new Rect(0f, barH, w, h - 2f * barH), footage.Texture, ScaleMode.ScaleAndCrop);
+                if (loadStyle == null) loadStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+                loadStyle.fontSize = Mathf.RoundToInt(h * 0.014f);
+                GUI.color = new Color(1f, 1f, 1f, 0.5f * footageAlpha);
+                GUI.Label(new Rect(w * 0.02f, h - h * 0.045f, w * 0.25f, h * 0.035f), "Footage: NASA", loadStyle);
+                GUI.color = was;
+            }
 
             // the loading screen: "LOADING" while the film gets ready, and how to skip it
             if (Intro)
