@@ -171,14 +171,16 @@ namespace Eosat1
                         yield return null;
                         yield return null;
                     }
-                    app.JumpSeconds(-50);   // back to just before the Sun appears
-                    jumped -= 50;
+                    app.JumpSeconds(-80);   // back to before the Sun appears (at 10x: about 8 s in)
+                    jumped -= 80;
                     yield return null;
                     yield return null;
                     SetSpeed(10f);
                 }
 
-                StartMusic();
+                bool musicStarted = false;   // the music waits for the separation
+                Transform stage = BuildStage(space);
+                Light fill = BuildFill(space);
                 if (camera != null) camera.fieldOfView = 42f;
                 Transform sat = desk.target;
                 float s1 = shotSeconds * 1.45f, s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
@@ -190,6 +192,12 @@ namespace Eosat1
                 float wild = 1f, swing = 0f;
                 float t0 = Time.unscaledTime;
                 float rollStart = UnityEngine.Random.Range(-6f, 6f);
+                // the separation from the rocket's upper stage: the stack drifts, a pause, then it lets go
+                float tSep = s1 * 0.22f;
+                bool separated = false;
+                Vector3 stageVel = Vector3.zero, stageSpinAxis = new Vector3(0.3f, 0.2f, 1f).normalized;
+                Quaternion held = tumble;
+                float kick = 0f;
                 while (!stop)
                 {
                     float t = Time.unscaledTime - t0;
@@ -216,17 +224,49 @@ namespace Eosat1
                     {
                         float dt = t - lastT;
                         lastT = t;
-                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.33f, s1 * 0.62f, t));   // the spin dies away
+                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.5f, s1 * 0.72f, t));   // the spin dies away once the Sun is up
+                        float sep = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(tSep, tSep + 0.5f, t));       // spin-up as it leaves the rocket
+                        if (!separated)
+                        {
+                            // still on the rocket: the whole stack drifts round slowly
+                            held = Quaternion.AngleAxis(4f * dt, new Vector3(0.2f, 1f, 0.1f).normalized) * held;
+                            tumble = held;
+                            if (t >= tSep)
+                            {
+                                separated = true;
+                                kick = 1f;
+                                if (stage != null && space.satellite != null)
+                                    stageVel = -(space.satellite.rotation * Vector3.up) * 0.9f;   // the stage falls back
+                                if (!musicStarted) { StartMusic(); musicStarted = true; }
+                            }
+                        }
                         Vector3 wobble = Quaternion.AngleAxis(t * 23f, Vector3.up) * spinAxis;
-                        tumble = Quaternion.AngleAxis(tumbleSpeed * (1f - calm) * dt, wobble) * tumble;
+                        tumble = Quaternion.AngleAxis(tumbleSpeed * sep * (1f - calm) * dt, wobble) * tumble;
                         // a second, slower spin about another axis: chaotic, not a neat rotation
-                        tumble = Quaternion.AngleAxis(tumbleSpeed * 0.37f * (1f - calm) * dt, new Vector3(1f, -0.2f, 0.6f).normalized) * tumble;
-                        wild = 1f - calm;
+                        tumble = Quaternion.AngleAxis(tumbleSpeed * 0.37f * sep * (1f - calm) * dt, new Vector3(1f, -0.2f, 0.6f).normalized) * tumble;
+                        wild = sep * (1f - calm);
+                        kick = Mathf.MoveTowards(kick, 0f, dt * 2.5f);
                         Quaternion steady = SteadyAttitude(space, toSun, up, h);
-                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.4f, s1 * 0.72f, t));
+                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.55f, s1 * 0.8f, t));
                         Attitude = Quaternion.Slerp(tumble, steady, settle);
                         HasAttitude = true;
-                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.7f, s1 * 0.98f, t));
+                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.78f, s1 * 1.0f, t));
+
+                        // the rocket stage: on the satellite's back until the separation, then falling away, turning
+                        if (stage != null && space.satellite != null)
+                        {
+                            if (!separated)
+                            {
+                                Transform satT = space.satellite;
+                                Quaternion satWorld = (satT.parent != null ? satT.parent.rotation : Quaternion.identity) * tumble;
+                                stage.SetPositionAndRotation(satT.position + satWorld * new Vector3(0f, -StageOffset, 0f), satWorld);
+                            }
+                            else
+                            {
+                                stage.position += stageVel * dt;
+                                stage.rotation = Quaternion.AngleAxis(9f * dt, stageSpinAxis) * stage.rotation;
+                            }
+                        }
                     }
 
                     if (t < s1)
@@ -235,7 +275,21 @@ namespace Eosat1
                         float k = Ease(t / s1);
                         // while it tumbles: close in, wide lens, the camera swinging round it and shaking,
                         // so the Earth and the stars rush past; it all calms as the Sun comes up
-                        float r = wild * rush;
+                        float r = wild * rush + kick * 0.8f;
+                        if (!separated)
+                        {
+                            // the stack on the rocket, a slow creeping push-in, a faint rumble
+                            float pk = Ease(t / Mathf.Max(0.1f, tSep));
+                            float n0 = Mathf.PerlinNoise(t * 9f, 2.2f) - 0.5f;
+                            Vector3 mid = S - (space.satellite != null ? space.satellite.rotation * Vector3.up : up) * 1.8f;   // the middle of the stack: satellite on top, the stage below
+                            pos = mid - h * Mathf.Lerp(16f, 11f, pk) + side * Mathf.Lerp(7f, 5f, pk) - up * 1.5f + up * (n0 * 0.06f);
+                            rot = Quaternion.LookRotation(mid - pos, up) * Quaternion.Euler(0f, 0f, rollStart * 0.5f + n0 * 0.6f);
+                            if (camera != null) camera.fieldOfView = 38f;
+                            cam.SetPositionAndRotation(pos, rot);
+                            if (audioSource != null) audioSource.volume = musicVolume * (1f - black * 0.7f);
+                            yield return null;
+                            continue;
+                        }
                         float d = Mathf.Lerp(30f, 13f, k) * Mathf.Lerp(1f, 0.45f, r);
                         swing += 75f * r * Time.unscaledDeltaTime;
                         Vector3 back = Quaternion.AngleAxis(swing, up) * h;
@@ -283,6 +337,8 @@ namespace Eosat1
                 HasAttitude = false;
                 WingsOverride = -1f;
                 overlays.Restore(app, views);
+                foreach (GameObject g in temporary) if (g != null) Destroy(g);
+                temporary.Clear();
                 cam.SetPositionAndRotation(camPosWas, camRotWas);
                 if (camera != null) camera.fieldOfView = fovWas;
                 if (jumped != 0.0 && app.ActiveFeed == FeedKind.Sandbox) app.JumpSeconds(-jumped);
@@ -365,6 +421,56 @@ namespace Eosat1
                 if (pv != null && pv.arrowOn != arrow) pv.Toggle();
                 CubeSatModel.FacePowerView = faces;
             }
+        }
+
+        // ------------------------------------------------------------------ the rocket stage and a fill light
+        const float StageOffset = 0.9f;   // from the satellite's centre to the stage's top origin (the ring touches its rear face), metres, along its -Z (Unity -Y)
+        readonly System.Collections.Generic.List<GameObject> temporary = new System.Collections.Generic.List<GameObject>();
+
+        /// <summary>The rocket's upper stage the satellite rides on: a dark cylinder with an adapter ring on top.</summary>
+        Transform BuildStage(SpaceScene space)
+        {
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+            if (sh == null) sh = Shader.Find("EOSAT1/UnlitColor");
+            if (sh == null) return null;
+            var mat = new Material(sh) { name = "EOSAT1 Upper Stage (film)" };
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.22f, 0.22f, 0.24f));
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", new Color(0.22f, 0.22f, 0.24f));
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.55f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.45f);
+            var root = new GameObject("Upper Stage (film)");
+            root.layer = ViewDirector.HiddenFromSatCameraLayer;
+            temporary.Add(root);
+            Part(root.transform, mat, new Vector3(0f, -2.0f, 0f), new Vector3(2.3f, 2.0f, 2.3f));    // the stage (a cylinder 4 m long)
+            Part(root.transform, mat, new Vector3(0f, 0.15f, 0f), new Vector3(1.4f, 0.15f, 1.4f));   // the conical adapter, roughly
+            Part(root.transform, mat, new Vector3(0f, 0.38f, 0f), new Vector3(0.9f, 0.08f, 0.9f));   // the separation ring
+            return root.transform;
+        }
+
+        static void Part(Transform parent, Material mat, Vector3 at, Vector3 scale)
+        {
+            GameObject g = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Collider c = g.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+            g.layer = parent.gameObject.layer;
+            g.transform.SetParent(parent, false);
+            g.transform.localPosition = at;
+            g.transform.localScale = scale;
+            g.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
+        /// <summary>A soft blue fill light for the film, so the satellite can be seen before the Sun is up.</summary>
+        Light BuildFill(SpaceScene space)
+        {
+            var go = new GameObject("Film Fill Light");
+            temporary.Add(go);
+            Light l = go.AddComponent<Light>();
+            l.type = LightType.Directional;
+            l.color = new Color(0.55f, 0.66f, 1f);
+            l.intensity = 0.35f;
+            l.shadows = LightShadows.None;
+            go.transform.rotation = Quaternion.LookRotation(new Vector3(0.3f, -0.5f, 0.8f));
+            return l;
         }
 
         static float Ease(float x)
