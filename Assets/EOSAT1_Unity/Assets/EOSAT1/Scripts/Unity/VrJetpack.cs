@@ -230,7 +230,7 @@ namespace Eosat1
             edgeShown = Mathf.MoveTowards(edgeShown, Mathf.Clamp01(near), dt * 3f);
             if (edge != null)
             {
-                bool show = edgeShown > 0.01f;
+                bool show = edgeShown > 0.01f && !PhotoMode.Clean;   // F12 photo mode: no grid in the picture
                 if (edge.activeSelf != show) edge.SetActive(show);
                 if (show && edgeMaterial != null)
                 {

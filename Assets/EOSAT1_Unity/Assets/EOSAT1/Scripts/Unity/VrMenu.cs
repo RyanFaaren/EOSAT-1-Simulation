@@ -626,6 +626,7 @@ namespace Eosat1
 
         void ShowPointer(bool hasRay, Ray ray, float length)
         {
+            if (PhotoMode.Clean && !open) hasRay = false;   // F12 photo mode: no pointer dot in the picture
             bool beam = hasRay && !LookToPoint;   // pointing with your head: just the dot, no beam
             if (laser.gameObject.activeSelf != beam) laser.gameObject.SetActive(beam);
             if (reticle.gameObject.activeSelf != hasRay) reticle.gameObject.SetActive(hasRay);
