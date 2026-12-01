@@ -91,6 +91,20 @@ namespace Eosat1
 #endif
         }
 
+        /// <summary>The wheel, up or down; with Shift held some systems report it sideways, so that counts too.</summary>
+        public static float ScrollAny()
+        {
+            float y = Scroll();
+            if (Mathf.Abs(y) > 0.0001f) return y;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            return Input.mouseScrollDelta.x;
+#elif ENABLE_INPUT_SYSTEM
+            return Mouse.current != null ? Mouse.current.scroll.ReadValue().x / 120f : 0f;
+#else
+            return 0f;
+#endif
+        }
+
         /// <summary>0 left, 1 right, 2 middle.</summary>
         public static bool MouseHeld(int button)
         {

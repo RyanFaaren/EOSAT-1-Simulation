@@ -20,6 +20,8 @@ namespace Eosat1
         public float distance = 3.4f;
         public float minDistance = 1.0f;
         public float maxDistance = 20f;
+        [Tooltip("Shift + wheel zooms out this far (metres; 1 m = 1 km of the real Earth, so 3000 m shows the Earth's curve).")]
+        public float farDistance = 3000f;
         public float degreesPerPixel = 0.25f;
 
         // preset views around the 1.4 m EOS SAT-1: yaw, pitch (degrees), distance (m).
@@ -92,6 +94,22 @@ namespace Eosat1
             rig = FindAnyObjectByType<VrRig>();
         }
 
+        /// <summary>Far out, looking up from below would put the camera inside the Earth: stop it just above the ground.</summary>
+        float KeepAboveEarth(Quaternion rot, float d)
+        {
+            if (d <= maxDistance || app == null || app.space == null || app.space.earth == null) return d;
+            Transform e = app.space.earth;
+            float R = e.lossyScale.x * 1.01f;
+            Vector3 o = target.position, dir = -(rot * Vector3.forward);
+            // where the line from the satellite towards the camera first meets the Earth's sphere
+            Vector3 oc = o - e.position;
+            float b = Vector3.Dot(dir, oc), c = oc.sqrMagnitude - R * R;
+            float disc = b * b - c;
+            if (disc < 0f) return d;
+            float t = -b - Mathf.Sqrt(disc);
+            return t > 0f && t < d ? Mathf.Max(minDistance, t) : d;
+        }
+
         /// <summary>Jump to preset viewpoint i (the laptop's camera; PhotoMode uses it).</summary>
         public void SetViewIndex(int i)
         {
@@ -127,7 +145,8 @@ namespace Eosat1
             {
                 bool blocked = HudStyle.PointerBlocked;
                 blocked = blocked || PhotoMode.Grabbing;   // photo mode: Alt + drag turns the satellite instead
-                float scroll = WheelBusy || blocked ? 0f : InputShim.Scroll();
+                bool shiftWheel = InputShim.Held(KeyCode.LeftShift) || InputShim.Held(KeyCode.RightShift);
+                float scroll = WheelBusy || blocked ? 0f : (shiftWheel ? InputShim.ScrollAny() : InputShim.Scroll());
                 if (InputShim.MouseDown(0) || InputShim.MouseDown(1)) dragging = !blocked;
                 else if (!InputShim.MouseHeld(0) && !InputShim.MouseHeld(1)) dragging = false;
                 if (overview)
@@ -153,14 +172,19 @@ namespace Eosat1
                     yaw += d.x * degreesPerPixel;
                     pitch = Mathf.Clamp(pitch - d.y * degreesPerPixel, -89f, 89f);
                 }
-                if (Mathf.Abs(scroll) > 0.001f) distance = Mathf.Clamp(distance * Mathf.Pow(0.88f, scroll), minDistance, maxDistance);
+                if (Mathf.Abs(scroll) > 0.001f)
+                {
+                    // Shift + wheel: big steps, out to far away; the plain wheel works out there too
+                    float upper = shiftWheel ? farDistance : Mathf.Max(maxDistance, distance);
+                    distance = Mathf.Clamp(distance * Mathf.Pow(shiftWheel ? 0.6f : 0.88f, scroll), minDistance, upper);
+                }
                 if (InputShim.Held(KeyCode.LeftArrow) && InputShim.Held(KeyCode.LeftShift)) yaw -= 60f * Time.unscaledDeltaTime;
                 if (InputShim.Held(KeyCode.RightArrow) && InputShim.Held(KeyCode.LeftShift)) yaw += 60f * Time.unscaledDeltaTime;
                 if (InputShim.Down(KeyCode.V)) SetView(view + 1);
                 if (InputShim.Down(KeyCode.F)) SetView(0);
 
                 Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
-                cameraTransform.position = target.position - rot * Vector3.forward * distance;
+                cameraTransform.position = target.position - rot * Vector3.forward * KeepAboveEarth(rot, distance);
                 cameraTransform.rotation = rot;
                 }
             }
