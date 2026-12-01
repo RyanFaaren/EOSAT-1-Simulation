@@ -187,7 +187,7 @@ namespace Eosat1
 
             // the colour change: a glow around the satellite while something needs attention,
             // and the pointing arrow takes the same colour
-            bool alarm = mode == "SAFE" || mode == "EMERGENCY" || powerFault;
+            bool alarm = (mode == "SAFE" || mode == "EMERGENCY" || powerFault) && !PhotoMode.Clean;
             Color haloColour = mode == "EMERGENCY" ? new Color(1f, 0.15f, 0.1f) : powerFault ? new Color(1f, 0.45f, 0.15f) : new Color(1f, 0.7f, 0.2f);
             if (halo != null)
             {
@@ -207,7 +207,7 @@ namespace Eosat1
                 if (arrowMaterial.HasProperty("_Color")) arrowMaterial.SetColor("_Color", wantArrow);
                 if (arrowText != null) arrowText.color = Color.Lerp(wantArrow, Color.white, 0.35f);
             }
-            bool showBadge = badgeLine.Length > 0;
+            bool showBadge = badgeLine.Length > 0 && !PhotoMode.Clean;   // F12: a clean picture
             if (badge.gameObject.activeSelf != showBadge) badge.gameObject.SetActive(showBadge);
             if (showBadge)
             {

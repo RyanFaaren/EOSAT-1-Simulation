@@ -1,7 +1,10 @@
 // EOSAT-1 VR - screenshots for showing the project off.
 //
 //   F12           hide every on-screen panel and button (the clean view, for the Snipping Tool,
-//                 Win + Shift + S); F12 again brings them back. The panels' clicks are off too.
+//                 Win + Shift + S), and switch off every line and ring drawn in the scene (axes,
+//                 panel line, camera line, pointing arrow, orbit path, ground stations, imaging
+//                 strip, power per face); the link beam and mode badge hide while it lasts.
+//                 F12 again brings the panels back; the lines stay off until you turn them on.
 //   Shift + F12   the SHOWCASE SET: about 20 pictures taken one after another by themselves -
 //                 the satellite from several angles, with its axes and lines, power per face,
 //                 the whole Earth, the satellite in eclipse, the satellite camera in colour,
@@ -80,7 +83,14 @@ namespace Eosat1
         public void ToggleClean()
         {
             clean = !clean;
-            if (!clean && app != null) app.Say("Panels back (F12 hides them again)");
+            if (clean)
+            {
+                // the lines and rings in the scene go too, and stay off: turn back on the ones you want
+                views = FindAnyObjectByType<ViewDirector>();
+                if (views != null) SetAll(false, false, false, false, false, false, false);
+                CubeSatModel.FacePowerView = false;
+            }
+            else if (app != null) app.Say("Panels back. The lines and rings stay off: turn on the ones you want (VIEWS page, or G O P B U, Shift+G/O/P)");
         }
 
         static string RootFolder()

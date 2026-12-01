@@ -116,7 +116,8 @@ namespace Eosat1
             SpaceScene space = app.space;
             Station st;
             bool show = s != null && s.Valid && s.HasContact && s.InContact && space != null &&
-                        space.earth != null && space.satellite != null && TryFind(s.GroundStation, out st);
+                        space.earth != null && space.satellite != null && TryFind(s.GroundStation, out st)
+                        && !PhotoMode.Clean;   // F12: a clean picture
             if (!show)
             {
                 if (beam.enabled) beam.enabled = false;
