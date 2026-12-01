@@ -115,7 +115,3 @@ InitTestScene*.unity*
 
 # PhotoMode (F12) pictures
 /[Ss]creenshots/
-
-# Your own music for the F6 film: stays on your computer, never pushed
-/Assets/EOSAT1_Unity/Assets/EOSAT1/Resources/EosatMusic/
-/Assets/EOSAT1_Unity/Assets/EOSAT1/Resources/EosatMusic.meta
