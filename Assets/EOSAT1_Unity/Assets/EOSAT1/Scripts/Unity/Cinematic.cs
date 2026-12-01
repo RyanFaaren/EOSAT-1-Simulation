@@ -3,7 +3,10 @@
 //   black, then widescreen bars slide in and an organ chord swells (made here, no sound file)
 //   1  "Sunrise": low behind the satellite, looking along the Earth's edge as the Sun comes up over
 //      the horizon (in Sandbox, time is moved to just before the end of an eclipse and sped up, so
-//      the sunrise really happens), the satellite a silhouette against it
+//      the sunrise really happens). The satellite is tumbling fast, panels folded, as just after
+//      leaving the rocket; as the Sun comes into sight it detumbles, steadies with its panel side
+//      to the Sun, and the solar panels unfold. (The film turns and unfolds the satellite itself;
+//      the simulation's own state is untouched.)
 //   2  "Orbit": a slow arc round the satellite, close, the Sun rim-lighting it
 //   3  "Pull back": out and away until the satellite is a speck over the curved Earth, and the
 //      title comes up: EOSAT-1
@@ -27,12 +30,23 @@ namespace Eosat1
         [Tooltip("Seconds for each of the three shots.")]
         public float shotSeconds = 11f;
         public bool music = true;
+        [Tooltip("Your own music for the film (drag an audio file you have the rights to use here, e.g. a track you bought). Empty = the built-in organ swell.")]
+        public AudioClip musicClip;
+        [Tooltip("Where in your track to start, seconds (to begin at the part you like).")]
+        public float musicStartSeconds = 0f;
         [Range(0f, 1f)] public float musicVolume = 0.35f;
         public string title = "EOSAT-1";
         public string subtitle = "EARTH OBSERVATION  ·  513 KM  ·  SUN-SYNCHRONOUS";
 
         /// <summary>True while the cinematic plays: the laptop camera is the cinematic's, the panels are hidden.</summary>
         public static bool Active { get; private set; }
+        /// <summary>While the film plays: the satellite's turn in the scene (SpaceScene applies it).</summary>
+        public static bool HasAttitude { get; private set; }
+        public static Quaternion Attitude { get; private set; } = Quaternion.identity;
+        /// <summary>While the film plays: how far out both solar panels are (0..1), or -1 for the simulation's own.</summary>
+        public static float WingsOverride { get; private set; } = -1f;
+        [Tooltip("Tumbling speed at the start, degrees per second.")]
+        public float tumbleSpeed = 140f;
 
         bool stop;
         float bars, black, titleAlpha;
@@ -63,6 +77,8 @@ namespace Eosat1
         void OnDisable()
         {
             Active = false;
+            HasAttitude = false;
+            WingsOverride = -1f;
         }
 
         void OnDestroy()
@@ -121,9 +137,12 @@ namespace Eosat1
             bool overviewWas = views != null && views.Overview;
             SatCameraDisplay displayWas = views != null ? views.display : SatCameraDisplay.Off;
             double jumped = 0.0;
+            var overlays = new OverlayState();
+            overlays.Save(app, views);
 
             try
             {
+                overlays.AllOff(app, views);   // just the satellite: no lines, rings or markers
                 if (views != null)
                 {
                     if (views.Overview) views.ToggleOverview();
@@ -160,7 +179,12 @@ namespace Eosat1
                 StartMusic();
                 if (camera != null) camera.fieldOfView = 42f;
                 Transform sat = desk.target;
-                float total = shotSeconds * 3f;
+                float s1 = shotSeconds * 1.45f, s2 = shotSeconds * 0.85f, s3 = shotSeconds * 0.9f;
+                float total = s1 + s2 + s3;
+                // the tumble: a fast spin about a tilted axis that slowly wobbles
+                Quaternion tumble = space.satellite != null ? space.satellite.localRotation : Quaternion.identity;
+                Vector3 spinAxis = new Vector3(0.45f, 1f, 0.3f).normalized;
+                float lastT = 0f;
                 float t0 = Time.unscaledTime;
                 float rollStart = UnityEngine.Random.Range(-6f, 6f);
                 while (!stop)
@@ -185,20 +209,34 @@ namespace Eosat1
 
                     Vector3 pos;
                     Quaternion rot;
-                    if (t < shotSeconds)
+                    // ---- the satellite: tumbling, then steadying as the Sun appears, then the panels unfold
+                    {
+                        float dt = t - lastT;
+                        lastT = t;
+                        float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.33f, s1 * 0.62f, t));   // the spin dies away
+                        Vector3 wobble = Quaternion.AngleAxis(t * 23f, Vector3.up) * spinAxis;
+                        tumble = Quaternion.AngleAxis(tumbleSpeed * (1f - calm) * dt, wobble) * tumble;
+                        Quaternion steady = SteadyAttitude(space, toSun, up, h);
+                        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.4f, s1 * 0.72f, t));
+                        Attitude = Quaternion.Slerp(tumble, steady, settle);
+                        HasAttitude = true;
+                        WingsOverride = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(s1 * 0.7f, s1 * 0.98f, t));
+                    }
+
+                    if (t < s1)
                     {
                         // 1  sunrise: low behind the satellite, along the Earth's edge towards the Sun
-                        float k = Ease(t / shotSeconds);
-                        float d = Mathf.Lerp(46f, 20f, k);
+                        float k = Ease(t / s1);
+                        float d = Mathf.Lerp(30f, 13f, k);
                         pos = S - h * d - up * Mathf.Lerp(3f, 0.8f, k) + side * Mathf.Lerp(5f, 2f, k);
                         // the Earth's edge is 22 deg below level from 500 km: aim there, where the Sun comes up
                         Vector3 look = (S + h * 260f - up * 95f) - pos;
                         rot = Quaternion.LookRotation(look, up) * Quaternion.Euler(0f, 0f, Mathf.Lerp(rollStart, 0f, k));
                     }
-                    else if (t < shotSeconds * 2f)
+                    else if (t < s1 + s2)
                     {
                         // 2  orbit: a slow arc round the satellite, the Sun rim-lighting it
-                        float k = Ease((t - shotSeconds) / shotSeconds);
+                        float k = Ease((t - s1) / s2);
                         float ang = Mathf.Lerp(200f, 300f, k) * Mathf.Deg2Rad;
                         float r = Mathf.Lerp(8f, 4.2f, k);
                         Vector3 around = (h * Mathf.Cos(ang) + side * Mathf.Sin(ang)) * r;
@@ -208,7 +246,7 @@ namespace Eosat1
                     else
                     {
                         // 3  pull back: out until the satellite is a speck over the curved Earth
-                        float k = Mathf.Clamp01((t - shotSeconds * 2f) / shotSeconds);
+                        float k = Mathf.Clamp01((t - s1 - s2) / s3);
                         float e = k * k * (3f - 2f * k);
                         float d = Mathf.Lerp(4.2f, 1400f, e * e);
                         Vector3 away = (-h * 0.8f + side * 0.35f + up * 0.32f).normalized;
@@ -225,6 +263,9 @@ namespace Eosat1
             finally
             {
                 if (audioSource != null) audioSource.Stop();
+                HasAttitude = false;
+                WingsOverride = -1f;
+                overlays.Restore(app, views);
                 cam.SetPositionAndRotation(camPosWas, camRotWas);
                 if (camera != null) camera.fieldOfView = fovWas;
                 if (jumped != 0.0 && app.ActiveFeed == FeedKind.Sandbox) app.JumpSeconds(-jumped);
@@ -239,6 +280,73 @@ namespace Eosat1
                 black = 0f;
                 bars = 0f;
                 titleAlpha = 0f;
+            }
+        }
+
+        /// <summary>
+        /// Where the satellite settles: its open solar panels' side square to the Sun, the camera face
+        /// as near the Earth as that allows (or, when the two are the same axis, flying along the orbit).
+        /// In the scene's own axes, as SpaceScene sets the satellite's local rotation.
+        /// </summary>
+        Quaternion SteadyAttitude(SpaceScene space, Vector3 toSunWorld, Vector3 upWorld, Vector3 alongWorld)
+        {
+            Transform scene = space.transform;
+            Vector3 sun = scene.InverseTransformDirection(toSunWorld).normalized;
+            Vector3 down = scene.InverseTransformDirection(-upWorld).normalized;
+            Vector3 along = scene.InverseTransformDirection(alongWorld).normalized;
+            Vector3 nb = app.satelliteView != null ? app.satelliteView.deployedCellNormalBody : new Vector3(-1f, 0f, 0f);
+            Vector3 cells = new Vector3(nb.x, nb.z, nb.y).normalized;   // body -> Unity, as SimToUnity
+            Vector3 camera = new Vector3(0f, 1f, 0f);                    // body +Z (the imager) -> Unity +Y
+            Vector3 second = camera, secondWorld = down;
+            if (Mathf.Abs(Vector3.Dot(cells, camera)) > 0.9f)
+            {
+                second = new Vector3(1f, 0f, 0f);   // body +X, the flight direction
+                secondWorld = along;
+            }
+            Vector3 secondOrtho = Vector3.ProjectOnPlane(secondWorld, sun);
+            if (secondOrtho.sqrMagnitude < 1e-4f) secondOrtho = Vector3.ProjectOnPlane(Vector3.up, sun);
+            Quaternion body = Quaternion.LookRotation(cells, Vector3.ProjectOnPlane(second, cells).normalized);
+            Quaternion world = Quaternion.LookRotation(sun, secondOrtho.normalized);
+            return world * Quaternion.Inverse(body);
+        }
+
+        /// <summary>The lines, rings and markers, saved, switched off for the film, and put back.</summary>
+        sealed class OverlayState
+        {
+            bool axes, boresight, panel, path, stations, strip, arrow, faces;
+
+            public void Save(EosatApp app, ViewDirector v)
+            {
+                axes = app.satelliteView != null && app.satelliteView.AxesVisible;
+                boresight = app.satelliteView != null && app.satelliteView.BoresightVisible;
+                panel = v != null && v.PanelAxesVisible;
+                path = v != null && v.PathVisible;
+                GroundStations gs = app.GetComponent<GroundStations>();
+                stations = gs != null && gs.stationsOn;
+                ImagingStrip st = app.GetComponent<ImagingStrip>();
+                strip = st != null && st.stripOn;
+                PointingView pv = app.GetComponent<PointingView>();
+                arrow = pv != null && pv.arrowOn;
+                faces = CubeSatModel.FacePowerView;
+            }
+
+            public void AllOff(EosatApp app, ViewDirector v) { Set(app, v, false, false, false, false, false, false, false, false); }
+
+            public void Restore(EosatApp app, ViewDirector v) { Set(app, v, axes, boresight, panel, path, stations, strip, arrow, faces); }
+
+            static void Set(EosatApp app, ViewDirector v, bool axes, bool boresight, bool panel, bool path, bool stations, bool strip, bool arrow, bool faces)
+            {
+                if (app.satelliteView != null && app.satelliteView.AxesVisible != axes) app.ToggleAxes();
+                if (app.satelliteView != null && app.satelliteView.BoresightVisible != boresight) app.ToggleBoresight();
+                if (v != null && v.PanelAxesVisible != panel) v.TogglePanelAxes();
+                if (v != null && v.PathVisible != path) v.TogglePath();
+                GroundStations gs = app.GetComponent<GroundStations>();
+                if (gs != null && gs.stationsOn != stations) gs.Toggle();
+                ImagingStrip st = app.GetComponent<ImagingStrip>();
+                if (st != null && st.stripOn != strip) st.Toggle();
+                PointingView pv = app.GetComponent<PointingView>();
+                if (pv != null && pv.arrowOn != arrow) pv.Toggle();
+                CubeSatModel.FacePowerView = faces;
             }
         }
 
@@ -271,8 +379,16 @@ namespace Eosat1
                 audioSource.spatialBlend = 0f;
                 audioSource.loop = false;
             }
-            if (clip == null) clip = MakeOrgan(shotSeconds * 3f + 3f);
-            audioSource.clip = clip;
+            if (musicClip != null)
+            {
+                audioSource.clip = musicClip;
+                audioSource.time = Mathf.Clamp(musicStartSeconds, 0f, Mathf.Max(0f, musicClip.length - 1f));
+            }
+            else
+            {
+                if (clip == null) clip = MakeOrgan(shotSeconds * 3.2f + 3f);
+                audioSource.clip = clip;
+            }
             audioSource.volume = 0f;
             audioSource.Play();
         }
