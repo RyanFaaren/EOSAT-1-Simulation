@@ -638,6 +638,12 @@ namespace Eosat1
                 audioSource.spatialBlend = 0f;
                 audioSource.loop = false;
             }
+            if (musicClip == null)
+            {
+                // a track of your own dropped in Assets/EOSAT1/Resources/EosatMusic/ (kept out of git)
+                AudioClip[] mine = Resources.LoadAll<AudioClip>("EosatMusic");
+                if (mine != null && mine.Length > 0) musicClip = mine[0];
+            }
             if (musicClip != null)
             {
                 audioSource.clip = musicClip;
