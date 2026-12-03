@@ -204,6 +204,8 @@ namespace Eosat1
                 satellite.localRotation = SimToUnity.Rot(qSB);
                 // photo mode (F12): the satellite turned by hand for a picture (Alt + drag)
                 if (PhotoMode.Clean && !overview) satellite.localRotation = PhotoMode.Twist * satellite.localRotation;
+                // the F6 film turns the satellite itself (tumbling, then steadying with the sunrise)
+                if (Cinematic.HasAttitude && !overview) satellite.localRotation = Cinematic.Attitude;
                 float satScale = overview ? Mathf.Max(1e-4f, overviewSatelliteScale) : 1f;
                 if (Mathf.Abs(satellite.localScale.x - satScale) > 1e-6f) satellite.localScale = Vector3.one * satScale;
             }
